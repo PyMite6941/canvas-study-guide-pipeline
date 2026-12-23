@@ -109,9 +109,13 @@ def guide_markdown(path: Path, title: str) -> tuple[str, int, int]:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
         answered = len(style.units_from_text(text))
     lines = [l.rstrip() for l in text.splitlines()]
-    qs = sum(1 for l in lines if l.strip().endswith("?"))
     body = "\n\n".join(l for l in lines if l.strip())
-    return f"# {title}\n\n{body}\n", qs, answered
+    md = f"# {title}\n\n{body}\n"
+    import grade
+    # questions/prompts, plus chart rows with an empty cell to fill
+    blank_rows = sum(1 for l in lines if l.strip().startswith("|") and re.search(r"\|\s*\|", l.strip()))
+    qs = len(grade.parse_guide(md)) + blank_rows
+    return md, qs, answered
 
 
 def import_file(path: Path, stem: str, course: str, mod: str) -> dict:

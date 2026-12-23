@@ -1,4 +1,4 @@
-"""Read a Canvas module's real course material straight from the Canvas API (works for any course).
+﻿"""Read a Canvas module's real course material straight from the Canvas API (works for any course).
 
   python canvas_scrape.py courses                          list your courses (id, code, name)
   python canvas_scrape.py modules <course>                 list a course's modules and items
@@ -25,6 +25,7 @@ import re
 
 import guard
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -80,14 +81,22 @@ def get(path_or_url: str, raw: bool = False):
     hdrs = {"Accept": "application/json", "User-Agent": "canvas-study-helper"}
     if host_ok:
         hdrs.update(auth_headers())  # never send the login anywhere but your Canvas site
-    try:
-        with OPENER.open(urllib.request.Request(url, headers=hdrs), timeout=60) as r:
-            body = r.read()
-            link = r.headers.get("Link", "")
-    except urllib.error.HTTPError as e:
-        if e.code in (301, 302, 303, 401):
-            raise SystemExit("Canvas login expired - sign in to Canvas in Chrome, then run: python refresh_cookie_pw.py --force")
-        raise
+    for attempt in range(4):  # ride out short network drops (Wi-Fi hiccups, resets)
+        try:
+            with OPENER.open(urllib.request.Request(url, headers=hdrs), timeout=60) as r:
+                body = r.read()
+                link = r.headers.get("Link", "")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 401):
+                raise SystemExit("Canvas login expired - sign in to Canvas in Chrome, then run: python refresh_cookie_pw.py --force")
+            if e.code in (429, 500, 502, 503, 504) and attempt < 3:
+                time.sleep(5 * (attempt + 1)); continue
+            raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+            if attempt == 3:
+                raise
+            time.sleep(5 * (attempt + 1))
     if raw:
         return body
     data = json.loads(body.decode("utf-8").removeprefix("while(1);"))

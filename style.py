@@ -46,7 +46,9 @@ mostly really pretty well yes ok""".split())
 CONNECTORS = ["because", "so", "and", "but", "which", "that", "since", "while", "although", "however",
               "also", "then", "as well as", "such as", "like", "this", "led to", "caused", "showed"]
 INSTRUCTION = re.compile(r"^(these notes|complete|please|fill|use the|using the|write|describe|answer|directions|"
-                         r"instructions|read|list|explain|identify|compare|name|define|in the (chart|table)|note:)", re.I)
+                         r"instructions|read|list|explain|identify|compare|name|define|in the (chart|table)|note:|"
+                         r"record|analy[sz]e|summari[sz]e|discuss|evaluate|outline|give|take a look|look at|now that|"
+                         r"remember|(lesson|module|unit|part|chapter) \d+\b)|\(optional\)\.?$", re.I)
 
 
 # ------------------------------------------------------------------ text units

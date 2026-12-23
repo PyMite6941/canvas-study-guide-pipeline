@@ -88,16 +88,35 @@ def profile(answers: list[str]) -> dict:
 
 
 # ------------------------------------------------------------------ drafts ---
+PROMPT = re.compile(r"^(explain|describe|list|identify|compare|contrast|analy[sz]e|summari[sz]e|define|name|give|"
+                    r"discuss|evaluate|outline|record|what|why|how|who|when|where|which)\b", re.I)
+
+
 def parse_guide(text: str) -> list[str]:
-    """The guide's questions, without test/quiz/DBQ/essay parts (guard.py: those are never answered)."""
+    """The guide's questions and prompts ("Explain how...", "List the..."), without test/quiz/DBQ/essay
+    parts (guard.py: those are never answered). A prompt right before a chart introduces the chart:
+    the chart's cells are the answers, not the prompt line."""
     import guard
     text, _ = guard.strip(text)
-    return [l.strip() for l in text.splitlines() if l.strip().endswith("?")]
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    qs = []
+    for i, l in enumerate(lines):
+        if l.startswith(("#", "|")):
+            continue
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        if l.endswith("?"):
+            qs.append(l)
+        elif (PROMPT.match(l) and len(l.split()) >= 4 and not nxt.startswith("|")
+              and not re.search(r"\(optional\)", l, re.I)):
+            qs.append(l)
+    return qs
 
 
-def split_answers(draft: str, questions: list[str]) -> tuple[dict[str, str], list[str], list[str]]:
-    """Map question -> answer text; also report missing and out-of-order questions."""
+def split_answers(draft: str, questions: list[str], guide: str = "") -> tuple[dict[str, str], list[str], list[str]]:
+    """Map question -> answer text; also report missing and out-of-order questions.
+    Chart rows and lines copied from the guide (instructions) are never part of an answer."""
     lines = draft.splitlines()
+    copied = {norm(l) for l in guide.splitlines() if l.strip()} - {norm(q) for q in questions}
     nq = {norm(q): q for q in questions}
     found: list[tuple[int, str]] = []
     for i, l in enumerate(lines):
@@ -107,7 +126,8 @@ def split_answers(draft: str, questions: list[str]) -> tuple[dict[str, str], lis
     answers = {}
     for k, (i, q) in enumerate(found):
         end = found[k + 1][0] if k + 1 < len(found) else len(lines)
-        body = [l for l in lines[i + 1:end] if l.strip() and not l.lstrip().startswith("#")]
+        body = [l for l in lines[i + 1:end] if l.strip() and not l.lstrip().startswith(("#", "|"))
+                and norm(l) not in copied]
         answers[q] = " ".join(x.strip() for x in body).strip()
     missing = [q for q in questions if q not in answers]
     order = [q for _, q in found]
@@ -143,7 +163,7 @@ def grade(stem: str, prof: dict, samples: list[tuple[str, str]]) -> dict:
         return {"stem": stem, "score": 0, "error": "no draft"}
     draft = draft_p.read_text(encoding="utf-8-sig")
     questions = parse_guide(guide)
-    answers, missing, out_of_order = split_answers(draft, questions)
+    answers, missing, out_of_order = split_answers(draft, questions, guide)
     issues: list[str] = []
 
     # structure (35)

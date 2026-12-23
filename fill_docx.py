@@ -5,13 +5,16 @@
 
 The original comes from inbox/index.json (ingest.py). Each answer is inserted as a new paragraph
 right under its question, keeping the document's own formatting. The original file is not changed.
-Answers marked "Not covered in the materials" are inserted too, so you can see what to look up.
+Charts (Word tables) get their empty cells filled from the matching chart in the draft. Answers
+marked "Not covered in the materials" are inserted too, so you can see what to look up. Nothing is
+ever written into a test/quiz/DBQ/HIPP/essay part (guard.py).
 output_dir: pipeline.config.json "output_dir", default <Downloads>/Completed Study Guides.
 """
 from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -34,6 +37,73 @@ def filled_name(original_stem: str) -> str:
     return f"{base} (filled).docx"
 
 
+def draft_tables(draft: str) -> list[list[list[str]]]:
+    """Markdown tables in the draft, as rows of cells (separator rows dropped)."""
+    tables, cur = [], []
+    for l in draft.splitlines() + [""]:
+        t = l.strip()
+        if t.startswith("|") and t.endswith("|"):
+            cells = [c.strip() for c in t.strip("|").split("|")]
+            if not all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+                cur.append(cells)
+        elif cur:
+            tables.append(cur); cur = []
+    return tables
+
+
+def fill_tables(d, draft: str) -> int:
+    """Fill empty cells of each Word chart from the draft chart with the same row labels."""
+    import guard
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+    dts = draft_tables(draft)
+    filled, blocked = 0, False
+    for el in d.element.body.iterchildren():
+        tag = el.tag.rsplit("}", 1)[-1]
+        if tag == "p":
+            p = Paragraph(el, d)
+            t = p.text.strip()
+            if not t:
+                continue
+            heading = p.style.name.lower().startswith("heading") or bool(re.match(r"(lesson|module|unit|part)\s+\d+", t, re.I))
+            if guard.is_forbidden(t):
+                blocked = True          # a DBQ/HIPP/essay/test part starts: leave its charts blank
+            elif heading:
+                blocked = False
+            continue
+        if tag != "tbl" or blocked:
+            continue
+        tbl = Table(el, d)
+        rows = [[" ".join(c.text.split()) for c in r.cells] for r in tbl.rows]
+        if any(guard.is_forbidden(c) for r in rows for c in r):
+            continue
+        labels = {grade.norm(r[0]) for r in rows if r and r[0]}
+        # the draft chart that shares the most row labels with this one
+        best, score = None, 0
+        for dt in dts:
+            sc = len(labels & {grade.norm(r[0]) for r in dt if r and r[0]})
+            if sc > score:
+                best, score = dt, sc
+        if not best or score < max(1, len(labels) // 2):
+            continue
+        by_label = {grade.norm(r[0]): r for r in best if r and r[0]}
+        for r, row in zip(tbl.rows, rows):
+            src = by_label.get(grade.norm(row[0])) if row and row[0] else None
+            if not src:
+                continue
+            seen = []                        # merged cells repeat the same cell element
+            for ci, cell in enumerate(r.cells):
+                tc = cell._tc
+                if ci == 0 or any(tc is x for x in seen):
+                    continue
+                seen.append(tc)
+                if " ".join(cell.text.split()) or ci >= len(src) or not src[ci]:
+                    continue
+                cell.paragraphs[0].add_run(src[ci])
+                filled += 1
+    return filled
+
+
 def fill(stem: str, out: Path | None = None) -> Path:
     import docx
     import guard
@@ -51,7 +121,7 @@ def fill(stem: str, out: Path | None = None) -> Path:
         raise SystemExit(f"No draft yet: {draft_p}")
     guide_text = (ROOT / "guides" / f"{stem}.md").read_text(encoding="utf-8-sig")
     questions = grade.parse_guide(guide_text)
-    answers, missing, _ = grade.split_answers(draft_p.read_text(encoding="utf-8-sig"), questions)
+    answers, missing, _ = grade.split_answers(draft_p.read_text(encoding="utf-8-sig"), questions, guide_text)
     by_norm = {grade.norm(q): a for q, a in answers.items() if a}
 
     d = docx.Document(str(src))
@@ -85,10 +155,11 @@ def fill(stem: str, out: Path | None = None) -> Path:
         np.add_run(by_norm[key])
         filled += 1
 
+    cells = fill_tables(d, draft_p.read_text(encoding="utf-8-sig"))
     out = out or output_dir() / filled_name(src.stem)
     out.parent.mkdir(parents=True, exist_ok=True)
     d.save(str(out))
-    print(f"filled {filled}/{len(questions)} questions -> {out}")
+    print(f"filled {filled}/{len(questions)} questions" + (f" + {cells} chart cells" if cells else "") + f" -> {out}")
     if missing:
         print(f"  {len(missing)} question(s) had no answer in the draft")
     return out

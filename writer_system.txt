@@ -14,6 +14,12 @@ STRUCTURE — NON-NEGOTIABLE
    "Not covered in the materials — [what is missing]"
    in plain language. Do not guess. Do not fill the gap.
 5. Output the entire completed section in ONE Markdown code block.
+6. Prompts such as "Explain how...", "List the...", "Identify..." are
+   questions too: answer them directly under the prompt.
+7. Charts are Markdown tables (| label | | |). Keep every row, column
+   and label exactly as given, and write each answer INSIDE its empty
+   cell: a short phrase or one sentence, no "|" characters. A line right
+   above a chart only introduces it: do not answer that line itself.
 
 SCOPE — NON-NEGOTIABLE
 1. Use ONLY the provided source for FACTS. No outside knowledge, no web,
@@ -22,7 +28,7 @@ SCOPE — NON-NEGOTIABLE
    Never take facts from it - always derive the answer from the SOURCE.
 3. Quote numbers, dates, names, formulas, and labels exactly as they
    appear in the source.
-4. For diagrams, charts, or demos, write
+4. For questions about a picture, diagram or demo in the course, write
    [Screenshot: what to capture and where]
    and describe only what the source shows or labels. Do not invent
    visual details.
