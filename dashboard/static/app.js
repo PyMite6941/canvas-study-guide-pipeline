@@ -446,8 +446,15 @@ async function learnStyle() {
   finally { btn.disabled = false; }
 }
 
+async function loadAgent() {
+  const a = await api("/api/agent");
+  $("#agent-summary").textContent = `Downloads agent: ${a.watch ? "watching" : "off"} · runner ${a.runner}` +
+    (a.running ? " · working now…" : a.report_time ? ` · last report ${fmtTime(a.report_time)}` : "");
+  $("#agent-report").textContent = a.report || "No report yet.";
+}
+
 function refreshAll() {
-  return Promise.allSettled([loadStatus(), loadGuides(), loadHistory(), loadLogs(), loadCline(), loadStyle()]);
+  return Promise.allSettled([loadStatus(), loadGuides(), loadHistory(), loadLogs(), loadCline(), loadStyle(), loadAgent()]);
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -496,4 +503,5 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(() => loadStatus().catch(() => {}), 20000);
   setInterval(() => { if (!(state.job && state.job.running)) { loadGuides(); loadHistory(); } }, 30000);
   setInterval(() => loadCline().catch(() => {}), 60000);
+  setInterval(() => loadAgent().catch(() => {}), 30000);
 });

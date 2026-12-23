@@ -2,13 +2,17 @@
 
 This folder is a tool that fills in Canvas course study guides from that course's own material.
 When the user asks you to work on study guides, use these commands (PowerShell, from this folder).
+This is Windows PowerShell 5.1: never use `&&`, use `;`. Pipeline runs take minutes and your commands
+time out, so start them with `.\pipeline-bg.ps1 <args>` and then repeat `python status.py --wait 25`
+until it prints `pipeline: idle`.
 Do not write study-guide answers yourself: the pipeline does that, with an accuracy check.
 
 | Want | Command |
 |---|---|
-| Process study guides just downloaded from Canvas | `.\run-pipeline.ps1 -Inbox` |
-| One guide (pulls the module from Canvas if needed) | `.\run-pipeline.ps1 -Guide <course>-m<N>` |
-| Redo a guide with fresh course material | `.\run-pipeline.ps1 -Guide <course>-m<N> -RefreshSource -Redo` |
+| Process study guides just downloaded from Canvas | `.\pipeline-bg.ps1 -Inbox` |
+| One guide (pulls the module from Canvas if needed) | `.\pipeline-bg.ps1 -Guide <course>-m<N>` |
+| Redo a guide with fresh course material | `.\pipeline-bg.ps1 -Guide <course>-m<N> -RefreshSource -Redo` |
+| Progress / results | `python status.py --wait 25` |
 | See courses / modules | `python canvas_scrape.py courses` / `python canvas_scrape.py modules <course>` |
 | Fix the Canvas sign-in | `python refresh_cookie_pw.py --force` (the user must be signed in to Canvas in Chrome) |
 | Re-grade | `python grade.py <course>-m<N>` |

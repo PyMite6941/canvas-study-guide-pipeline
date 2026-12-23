@@ -109,6 +109,18 @@ if ($Inbox) {
         $guideList += @($ing.new | ForEach-Object { "$($_.stem).md" })
         $guideList += @($ing.existing | Where-Object { $Redo -or -not (Has-Pass $_.stem) } | ForEach-Object { "$($_.stem).md" })
     }
+    # guides picked up earlier whose run was interrupted (no passing result yet): finish them too
+    $idxPath = Join-Path $Dir "inbox\index.json"
+    if (Test-Path $idxPath) {
+        $idx = Get-Content $idxPath -Raw | ConvertFrom-Json
+        foreach ($p in $idx.PSObject.Properties) {
+            $st = Join-Path $Dir "out\$($p.Name)-status.json"
+            if ((Test-Path (Join-Path $Dir "guides\$($p.Name).md")) -and -not (Test-Path $st) -and "$($p.Name).md" -notin $guideList) {
+                Info "unfinished from before: $($p.Name)" Yellow
+                $guideList += "$($p.Name).md"
+            }
+        }
+    }
     if (-not $guideList.Count -and -not $Guide -and -not $All) { Info "nothing new to do"; return }
 }
 if ($All) { $guideList += @(Get-ChildItem -LiteralPath (Join-Path $Dir "guides") -Filter "*.md" -File | Sort-Object Name | ForEach-Object Name) }

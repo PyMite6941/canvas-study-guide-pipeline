@@ -372,7 +372,8 @@ def cline_status() -> dict:
         return [{"id": x.get("sessionId"), "status": x.get("status"), "exit": x.get("exitCode"),
                  "model": x.get("model"), "started": x.get("startedAt"), "ended": x.get("endedAt"),
                  "prompt": (x.get("prompt") or "").replace(CLINE_GUARD, "")[:240]} for x in rows]
-    out["sessions"] = cached("cline_sessions", 20, sessions)
+    # don't touch Cline while the Downloads agent is using it (a second CLI client can abort its session)
+    out["sessions"] = _cache.get("cline_sessions", (0, []))[1] if (ROOT / "out" / ".agent.lock").exists() else cached("cline_sessions", 20, sessions)
     return out
 
 
@@ -801,6 +802,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"modules": canvas_modules(q.get("course", ""))})
             if u.path == "/api/style":
                 return self.json(style_summary())
+            if u.path == "/api/agent":
+                lock = ROOT / "out" / ".agent.lock"
+                rep = ROOT / "out" / "last-agent-report.txt"
+                running = False
+                if lock.exists():
+                    try:
+                        pid = int(lock.read_text().split()[0])
+                        running = str(pid) in run(["tasklist", "/FI", f"PID eq {pid}", "/NH"]).stdout
+                    except Exception:
+                        running = False
+                return self.json({"running": running, "runner": pipeline_cfg().get("inbox_runner", "script"),
+                                  "watch": bool(pipeline_cfg().get("watch_downloads")),
+                                  "report": rep.read_text(encoding="utf-8-sig", errors="replace")[-6000:] if rep.exists() else "",
+                                  "report_time": file_info(rep)["modified"] if rep.exists() else None})
             if u.path == "/api/filled":
                 stem = q.get("stem", "")
                 if not NAME_RE.match(stem):
@@ -971,7 +986,8 @@ class Handler(BaseHTTPRequestHandler):
             if stages.get("doc"): args.append("-GoogleDoc")
             job = JOBS.start(f"pipeline: {guide or 'all'}", ps_cmd("run-pipeline.ps1", *args))
         elif mode == "inbox":
-            job = JOBS.start("check Downloads for new study guides", ps_cmd("run-pipeline.ps1", "-Inbox"))
+            job = JOBS.start("Downloads inbox (Cline)" if pipeline_cfg().get("inbox_runner") == "cline" else "Downloads inbox",
+                             ps_cmd("inbox-agent.ps1"))
         elif mode == "cookie":
             py = shutil.which("python") or sys.executable
             job = JOBS.start("refresh Canvas cookie (Playwright, no LLM)", [py, "-u", str(ROOT / "refresh_cookie_pw.py")])

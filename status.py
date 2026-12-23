@@ -1,0 +1,73 @@
+"""Pipeline status for people and agents.
+
+  python status.py              is a run in progress? + every guide's verdict/grade/gaps/filled copy
+  python status.py --wait 110   wait (up to 110 s) while a run is in progress, then report
+Always returns quickly enough for agents whose commands time out.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def running() -> int | None:
+    lock = ROOT / "out" / ".pipeline.lock"
+    if not lock.exists():
+        return None
+    try:
+        pid = int(lock.read_text().split()[0])
+    except Exception:
+        return None
+    out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+    return pid if str(pid) in out else None
+
+
+def main(argv: list[str]) -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    wait = int(argv[argv.index("--wait") + 1]) if "--wait" in argv else 0
+    end = time.time() + wait
+    while wait and running() and time.time() < end:
+        time.sleep(5)
+    pid = running()
+    log = ROOT / "logs" / "pipeline-last.log"
+    if pid:
+        print(f"pipeline: RUNNING (pid {pid}) - run `python status.py --wait 25` again")
+        if log.exists():
+            tail = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()][-6:]
+            print("latest output:\n  " + "\n  ".join(tail))
+        return 0
+    print("pipeline: idle")
+    if log.exists():
+        text = log.read_text(encoding="utf-8", errors="replace")
+        m = text.rfind("=== Summary ===")
+        if m >= 0:
+            print("last run summary:\n" + text[m + 16:].rstrip())
+        for line in text.splitlines():
+            if re.search(r"not recognised|expired|could not|ERROR|Usage:", line):
+                print("note: " + line.strip())
+    idx = json.loads((ROOT / "inbox" / "index.json").read_text(encoding="utf-8")) if (ROOT / "inbox" / "index.json").exists() else {}
+    print("\nguide            verdict     grade  gaps  filled copy")
+    for g in sorted((ROOT / "guides").glob("*.md")):
+        st = ROOT / "out" / f"{g.stem}-status.json"
+        s = json.loads(st.read_text(encoding="utf-8-sig")) if st.exists() else {}
+        filled = "-"
+        if g.stem in idx:
+            try:
+                import fill_docx
+                fp = fill_docx.output_dir() / f"{Path(idx[g.stem]['original']).stem.split(' (')[0]} (filled).docx"
+                filled = str(fp) if fp.exists() else "not yet"
+            except Exception:
+                pass
+        print(f"{g.stem:<16} {s.get('verdict', 'not run'):<11} {str(s.get('grade', '-')):<6} {str(s.get('not_covered', '-')):<5} {filled}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

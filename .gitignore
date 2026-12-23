@@ -14,6 +14,9 @@
 !/select_source.py
 !/make_guide.py
 !/requirements.txt
+!/inbox-agent.ps1
+!/pipeline-bg.ps1
+!/status.py
 !/uninstall.ps1
 !/Uninstall.bat
 !/LICENSE

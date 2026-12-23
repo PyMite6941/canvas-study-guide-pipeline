@@ -28,11 +28,11 @@ try {
     if ($cfg.watch_downloads) {
         $env:PYTHONIOENCODING = "utf-8"
         $peek = & python (Join-Path $root "ingest.py") --dry-run --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json
-        $lock = Join-Path $root "out\.pipeline.lock"
-        if ($peek -and (@($peek.new).Count + @($peek.existing).Count) -gt 0 -and -not (Test-Path $lock)) {
-            Log ("Downloads: " + ((@($peek.new) + @($peek.existing) | ForEach-Object { $_.file }) -join ", ") + " -> pipeline")
+        $busy = (Test-Path (Join-Path $root "out\.pipeline.lock")) -or (Test-Path (Join-Path $root "out\.agent.lock"))
+        if ($peek -and (@($peek.new).Count + @($peek.existing).Count) -gt 0 -and -not $busy) {
+            Log ("Downloads: " + ((@($peek.new) + @($peek.existing) | ForEach-Object { $_.file }) -join ", ") + " -> agent")
             Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                (Join-Path $root "run-pipeline.ps1"), "-Inbox") -RedirectStandardOutput (Join-Path $root "logs\dashboard\inbox-last.log")
+                (Join-Path $root "inbox-agent.ps1"))
         }
     }
 } catch { Log "Downloads watcher: $($_.Exception.Message)" }

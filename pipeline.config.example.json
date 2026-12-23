@@ -17,8 +17,10 @@
     "downloads_dir": "optional: a different folder to watch",
     "output_dir": "optional: where filled .docx copies go (default Downloads/Completed Study Guides)",
     "reading_sites": "optional: public sites whose readings (linked from your course pages) should be included, e.g. [\"openstax.org\"]",
-    "generate_missing_guides": "when a module has no study guide in Canvas, write questions from its material (marked as generated)"
+    "generate_missing_guides": "when a module has no study guide in Canvas, write questions from its material (marked as generated)",
+    "inbox_runner": "\"cline\": Cline runs the pipeline, retries failures and fixes the Canvas sign-in; \"script\": run the pipeline directly"
   },
   "reading_sites": [],
-  "generate_missing_guides": true
+  "generate_missing_guides": true,
+  "inbox_runner": "script"
 }
