@@ -90,3 +90,17 @@ def test_guard_reports_skipped_parts_in_a_file_not_stderr(tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 0 and r.stderr == ""
     assert "HIPP" not in out.read_text(encoding="utf-8") and "HIPP Practice" in sk.read_text(encoding="utf-8")
+
+
+def test_guide_markdown_keeps_chart_rows_together(tmp_path):
+    import docx
+    import ingest
+    d = docx.Document()
+    d.add_paragraph("Record information about each region.")
+    t = d.add_table(rows=2, cols=2)
+    t.cell(0, 0).text, t.cell(1, 0).text = "The Southwest", "The Northeast"
+    f = tmp_path / "M1StudyGuide.docx"
+    d.save(str(f))
+    md, qs, _ = ingest.guide_markdown(f, "t")
+    assert "| The Southwest |  |\n| The Northeast |  |" in md
+    assert qs == 2  # two chart rows to fill; the intro line is not a question

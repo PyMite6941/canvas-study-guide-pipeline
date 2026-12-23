@@ -109,7 +109,14 @@ def guide_markdown(path: Path, title: str) -> tuple[str, int, int]:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
         answered = len(style.units_from_text(text))
     lines = [l.rstrip() for l in text.splitlines()]
-    body = "\n\n".join(l for l in lines if l.strip())
+    # blank line between paragraphs, but a chart's rows stay together as one Markdown table
+    kept = [l for l in lines if l.strip()]
+    body = ""
+    for i, l in enumerate(kept):
+        if i:
+            both_rows = l.lstrip().startswith("|") and kept[i - 1].lstrip().startswith("|")
+            body += "\n" if both_rows else "\n\n"
+        body += l
     md = f"# {title}\n\n{body}\n"
     import grade
     # questions/prompts, plus chart rows with an empty cell to fill
