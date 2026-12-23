@@ -26,6 +26,14 @@ def output_dir() -> Path:
     return Path(c).expanduser() if c else ingest.downloads_dir() / "Completed Study Guides"
 
 
+def filled_name(original_stem: str) -> str:
+    """'Unit 2 Study Guide (1)-20261223-085908' -> 'Unit 2 Study Guide (filled).docx'"""
+    import re
+    base = re.sub(r"-\d{8}-\d{6}$", "", original_stem)
+    base = re.sub(r"\s*\(\d+\)$", "", base).strip()
+    return f"{base} (filled).docx"
+
+
 def fill(stem: str, out: Path | None = None) -> Path:
     import docx
     from docx.oxml import OxmlElement
@@ -74,7 +82,7 @@ def fill(stem: str, out: Path | None = None) -> Path:
         np.add_run(by_norm[key])
         filled += 1
 
-    out = out or output_dir() / f"{src.stem.split(' (')[0]} (filled).docx"
+    out = out or output_dir() / filled_name(src.stem)
     out.parent.mkdir(parents=True, exist_ok=True)
     d.save(str(out))
     print(f"filled {filled}/{len(questions)} questions -> {out}")

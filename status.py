@@ -52,8 +52,14 @@ def main(argv: list[str]) -> int:
         for line in text.splitlines():
             if re.search(r"not recognised|expired|could not|ERROR|Usage:", line):
                 print("note: " + line.strip())
+    lr = ROOT / "out" / "last-run.json"
+    last = json.loads(lr.read_text(encoding="utf-8-sig")).get("guides", []) if lr.exists() else []
+    if isinstance(last, str):
+        last = [last]
+    print("\nguides in the last run (act only on these): " + (", ".join(last) if last else "none"))
     idx = json.loads((ROOT / "inbox" / "index.json").read_text(encoding="utf-8")) if (ROOT / "inbox" / "index.json").exists() else {}
-    print("\nguide            verdict     grade  gaps  filled copy")
+    print("\nall guides (for reference only):")
+    print("guide            verdict     grade  gaps  filled copy")
     for g in sorted((ROOT / "guides").glob("*.md")):
         st = ROOT / "out" / f"{g.stem}-status.json"
         s = json.loads(st.read_text(encoding="utf-8-sig")) if st.exists() else {}
@@ -61,7 +67,7 @@ def main(argv: list[str]) -> int:
         if g.stem in idx:
             try:
                 import fill_docx
-                fp = fill_docx.output_dir() / f"{Path(idx[g.stem]['original']).stem.split(' (')[0]} (filled).docx"
+                fp = fill_docx.output_dir() / fill_docx.filled_name(Path(idx[g.stem]['original']).stem)
                 filled = str(fp) if fp.exists() else "not yet"
             except Exception:
                 pass

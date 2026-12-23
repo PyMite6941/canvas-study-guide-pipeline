@@ -579,8 +579,9 @@ def filled_path(stem: str) -> Path | None:
         sys.path.insert(0, str(ROOT))
         import ingest  # noqa: E402
         base = ingest.downloads_dir() / "Completed Study Guides"
-    orig = Path(e["original"])
-    return base / f"{orig.stem.split(' (')[0]} (filled).docx"
+    sys.path.insert(0, str(ROOT))
+    import fill_docx  # noqa: E402
+    return base / fill_docx.filled_name(Path(e["original"]).stem)
 
 
 def new_guide(body: dict) -> tuple[str, list[str]]:

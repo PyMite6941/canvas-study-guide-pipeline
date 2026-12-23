@@ -128,6 +128,8 @@ if ($Guide) { $guideList += $Guide }
 $guideList = @($guideList | ForEach-Object { if ($_ -like "*.md") { $_ } else { "$_.md" } } | Select-Object -Unique)
 if (-not $guideList.Count) { Write-Host "Usage: .\run-pipeline.ps1 -Inbox | -Guide <course>-m<N> | -All" -ForegroundColor Yellow; return }
 $metas = @($guideList | ForEach-Object { Get-GuideMeta $_ })
+# which guides this run touches (status.py and the Cline agent only act on these)
+[IO.File]::WriteAllText((Join-Path $Dir "out\last-run.json"), (@{ started = (Get-Date).ToString("s"); guides = @($metas.Stem) } | ConvertTo-Json))
 Info ("Guides: " + ($metas.Stem -join ", "))
 
 # ---- stage 2: Canvas login (only if a source needs pulling) ----

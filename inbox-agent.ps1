@@ -43,7 +43,7 @@ This is Windows PowerShell 5.1: never use && (use ; instead). Long commands time
 3. Read the 'last run summary' and the guide table that status.py prints.
 4. If it mentions that the Canvas login expired or the course material could not be read, run: python refresh_cookie_pw.py --force
    If that succeeds, go back to step 1 once. If it fails, tell me to sign in to Canvas in Chrome.
-5. For each guide from this run whose verdict is FAIL, ERROR or TRUNCATED: run .\pipeline-bg.ps1 -Guide <guide> -Redo, then step 2 again. Only once per guide.
+5. Only for guides listed under 'guides in the last run' whose verdict is FAIL, ERROR or TRUNCATED: run .\pipeline-bg.ps1 -Guide <guide> -Redo, then step 2 again. Only once per guide.
 6. If a file was 'not recognised', tell me which file and that its course needs a 'match' in pipeline.config.json.
 7. Finish with a short report that starts with the word REPORT: and has one line per guide from this run (verdict, grade, gaps, filled copy path), plus anything I must do myself.
 If the summary says 'nothing new to do', report that and stop.
@@ -73,9 +73,9 @@ If the summary says 'nothing new to do', report that and stop.
         Wait-Pipeline
         Log "Cline stopped before its report - review pass $pass"
         $review = "RULES: Use only real command output. Never invent results. Do not write study-guide answers yourself. Windows PowerShell 5.1: never use &&.`n`n" +
-            "TASK: In the folder $root a study-guide pipeline run has just finished. Run: python status.py`n" +
+            "TASK: In the folder $root a study-guide pipeline run has just finished (or is finishing). Run: python status.py --wait 25 until it prints pipeline: idle.`n" +
             "Then: if it mentions an expired Canvas login, run python refresh_cookie_pw.py --force and say whether it worked. " +
-            "If a guide from the last run has verdict FAIL, ERROR or TRUNCATED, run .\pipeline-bg.ps1 -Guide <guide> -Redo and poll python status.py --wait 25 until idle (once per guide). " +
+            "Only for guides listed under 'guides in the last run' (never any other guide): if its verdict is FAIL, ERROR or TRUNCATED, run .\pipeline-bg.ps1 -Guide <guide> -Redo and poll python status.py --wait 25 until idle (once per guide). " +
             "Finish with a short report that starts with REPORT: and has one line per guide from the last run (verdict, grade, gaps, filled copy path), plus anything I must do myself."
         $reported = Invoke-ClineAgent $review
     }
