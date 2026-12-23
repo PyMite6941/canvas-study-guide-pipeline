@@ -1,8 +1,10 @@
 """Pipeline status for people and agents.
 
   python status.py              is a run in progress? + every guide's verdict/grade/gaps/filled copy
-  python status.py --wait 110   wait (up to 110 s) while a run is in progress, then report
-Always returns quickly enough for agents whose commands time out.
+  python status.py --wait 20 --poll 1   wait (at most 20 s) while a run is in progress, then report
+Always returns within Cline's 30 s command limit. While a run is in progress it prints the next
+poll command with --poll counted up, so an agent never repeats an identical command (Cline stops
+a session after 5 identical commands in a row).
 """
 from __future__ import annotations
 
@@ -31,14 +33,20 @@ def running() -> int | None:
 
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    wait = int(argv[argv.index("--wait") + 1]) if "--wait" in argv else 0
+    def arg(name: str) -> int:
+        try:
+            return int(argv[argv.index(name) + 1]) if name in argv else 0
+        except (IndexError, ValueError):
+            return 0
+    wait = min(arg("--wait"), 20)
+    poll = arg("--poll")
     end = time.time() + wait
     while wait and running() and time.time() < end:
-        time.sleep(5)
+        time.sleep(min(4, max(0.5, end - time.time())))
     pid = running()
     log = ROOT / "logs" / "pipeline-last.log"
     if pid:
-        print(f"pipeline: RUNNING (pid {pid}) - run `python status.py --wait 25` again")
+        print(f"pipeline: RUNNING (pid {pid}). Next run exactly: python status.py --wait 20 --poll {poll + 1}")
         if log.exists():
             tail = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()][-6:]
             print("latest output:\n  " + "\n  ".join(tail))

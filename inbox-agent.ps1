@@ -1,4 +1,4 @@
-# inbox-agent.ps1 - let Cline handle new study guides from Downloads.
+﻿# inbox-agent.ps1 - let Cline handle new study guides from Downloads.
 # Started by the watchdog (every 5 min, when "watch_downloads" is on) or the dashboard.
 # Cline runs the pipeline, checks the results, retries a failed guide once, fixes the Canvas
 # sign-in if it expired, and writes a short report. Without Cline it runs the pipeline directly.
@@ -39,7 +39,7 @@ RULES FOR THIS TASK: Use only real tool calls and real command output. Never sim
 TASK: New study guides may have arrived in my Downloads folder. Work in the folder $root.
 This is Windows PowerShell 5.1: never use && (use ; instead). Long commands time out, so the pipeline runs in the background:
 1. Run: .\pipeline-bg.ps1 -Inbox
-2. Run: python status.py --wait 25   and repeat it until it prints 'pipeline: idle'. Do not run other commands while it is running.
+2. Run: python status.py --wait 20 --poll 1 . While it says RUNNING, run the exact next command it prints (the --poll number goes up each time, never repeat the same command) until it prints 'pipeline: idle'. Do not run other commands while it is running.
 3. Read the 'last run summary' and the guide table that status.py prints.
 4. If it mentions that the Canvas login expired or the course material could not be read, run: python refresh_cookie_pw.py --force
    If that succeeds, go back to step 1 once. If it fails, tell me to sign in to Canvas in Chrome.
@@ -73,9 +73,9 @@ If the summary says 'nothing new to do', report that and stop.
         Wait-Pipeline
         Log "Cline stopped before its report - review pass $pass"
         $review = "RULES: Use only real command output. Never invent results. Do not write study-guide answers yourself. Windows PowerShell 5.1: never use &&.`n`n" +
-            "TASK: In the folder $root a study-guide pipeline run has just finished (or is finishing). Run: python status.py --wait 25 until it prints pipeline: idle.`n" +
+            "TASK: In the folder $root a study-guide pipeline run has just finished (or is finishing). Run: python status.py --wait 20 --poll 1 and, while it says RUNNING, run the exact next command it prints (the --poll number goes up) until it prints pipeline: idle.`n" +
             "Then: if it mentions an expired Canvas login, run python refresh_cookie_pw.py --force and say whether it worked. " +
-            "Only for guides listed under 'guides in the last run' (never any other guide): if its verdict is FAIL, ERROR or TRUNCATED, run .\pipeline-bg.ps1 -Guide <guide> -Redo and poll python status.py --wait 25 until idle (once per guide). " +
+            "Only for guides listed under 'guides in the last run' (never any other guide): if its verdict is FAIL, ERROR or TRUNCATED, run .\pipeline-bg.ps1 -Guide <guide> -Redo and poll with python status.py --wait 20 --poll 1 then the next command it prints, until idle (once per guide). " +
             "Finish with a short report that starts with REPORT: and has one line per guide from the last run (verdict, grade, gaps, filled copy path), plus anything I must do myself."
         $reported = Invoke-ClineAgent $review
     }
