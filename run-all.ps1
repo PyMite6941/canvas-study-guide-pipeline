@@ -181,7 +181,10 @@ function Process-OneGuide {
     $maxSrc = 20000
     if ($source.Length -gt $maxSrc) {
         $env:PYTHONIOENCODING = "utf-8"
-        $sel = & python (Join-Path $Dir "select_source.py") $stem --max $maxSrc 2>$null | Out-String
+        $selF = Join-Path $OutAbs "$stem-selected.md"
+        & python (Join-Path $Dir "select_source.py") $stem --max $maxSrc --out $selF 2>$null | Out-Null
+        $sel = if (Test-Path $selF) { Read-T $selF } else { "" }
+        Remove-Item $selF -ErrorAction SilentlyContinue
         if ($sel.Trim().Length -gt 1000) { Write-RunLog "  source $($source.Length) chars -> $($sel.Length) most relevant chars"; $source = $sel }
     }
     $srcName = if (Test-Path -LiteralPath $srcPath) { Split-Path -Leaf $srcPath } else { "(none)" }
@@ -201,7 +204,10 @@ function Process-OneGuide {
     # Never answered: tests, quizzes, exams, DBQ/HIPP, essay and thesis prompts (guard.py). Those parts
     # are removed before the writer sees the guide, so they stay blank in the filled copy.
     $guardErr = Join-Path $OutAbs "$stem-guard.txt"
-    $guarded = & python (Join-Path $Dir "guard.py") strip $g.FullName 2>$guardErr | Out-String
+    $guardF = Join-Path $OutAbs "$stem-guarded.md"
+    & python (Join-Path $Dir "guard.py") strip $g.FullName --out $guardF 2>$guardErr | Out-Null
+    $guarded = if (Test-Path $guardF) { Read-T $guardF } else { "" }
+    Remove-Item $guardF -ErrorAction SilentlyContinue
     if (-not $guarded.Trim()) { throw "guard.py failed for $stem - not writing anything" }
     $guideText = $guarded
     if ((Test-Path $guardErr) -and (Get-Item $guardErr).Length -gt 0) { Get-Content $guardErr | ForEach-Object { Write-RunLog "  $_" } }

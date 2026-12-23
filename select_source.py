@@ -121,8 +121,12 @@ def main(argv: list[str]) -> int:
     budget = int(argv[argv.index("--max") + 1]) if "--max" in argv else 20000
     src = (ROOT / "sources" / f"{stem}.md").read_text(encoding="utf-8-sig", errors="replace")
     guide = (ROOT / "guides" / f"{stem}.md").read_text(encoding="utf-8-sig", errors="replace")
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stdout.write(select(src, guide, budget))
+    text = select(src, guide, budget)
+    if "--out" in argv:  # a UTF-8 file: PowerShell would decode piped output in the console code page
+        Path(argv[argv.index("--out") + 1]).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.write(text)
     return 0
 
 
