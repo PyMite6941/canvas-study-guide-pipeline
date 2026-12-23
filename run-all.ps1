@@ -122,9 +122,9 @@ function Chat($model, $system, $user, [int]$max = 4096, $guideTag = "run") {
             try { $r = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream()); $t=$r.ReadToEnd(); if ($t) { $last=$t } } catch {}
             Write-RunLog "    retry $i/3: $($last.Substring(0,[Math]::Min(140,$last.Length)))" -ForegroundColor Yellow
             if ($last -match "truncated|finish_reason: length|token limit|timed out") {
-                # the model ran out of room (or time) while reasoning: first give it more tokens, then
-                # switch its thinking off so it answers directly
-                if (-not $obj.ContainsKey("chat_template_kwargs") -and $i -ge 2) {
+                # the model ran out of room (or time) while reasoning: switch its thinking off so it
+                # answers directly (a bigger budget rarely helped and cost minutes per try)
+                if (-not $obj.ContainsKey("chat_template_kwargs")) {
                     $obj.chat_template_kwargs = @{ enable_thinking = $false }
                     Write-RunLog "    next try without the model's thinking step"
                 } else {
