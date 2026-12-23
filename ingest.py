@@ -93,6 +93,39 @@ def module_of(fname: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _cells(row: str) -> list[str]:
+    return [c.strip() for c in row.strip().strip("|").split("|")]
+
+
+def _chart(rows: list[str]) -> str:
+    """A Word chart as a standard Markdown table, so the writer keeps its shape: the chart's own
+    header row (column titles above empty cells) gets a separator; a chart without one gets a
+    plain header row first."""
+    cells = [_cells(r) for r in rows]
+    width = max(len(c) for c in cells)
+    first = cells[0]
+    has_header = len(cells) > 1 and any(first[1:]) and not any(c[1:] and any(c[1:]) for c in cells[1:])
+    if has_header:
+        out = [rows[0], "|" + "---|" * width] + rows[1:]
+    else:
+        head = ["Item"] + ["Your notes"] * (width - 1)
+        out = ["| " + " | ".join(head) + " |", "|" + "---|" * width] + rows
+    return "\n".join(out)
+
+
+def _blocks(kept: list[str]) -> list[str]:
+    """Paragraphs one by one; consecutive chart rows become one table."""
+    out, rows = [], []
+    for l in kept + [""]:
+        if l.lstrip().startswith("|"):
+            rows.append(l.strip()); continue
+        if rows:
+            out.append(_chart(rows)); rows = []
+        if l:
+            out.append(l)
+    return out
+
+
 def guide_markdown(path: Path, title: str) -> tuple[str, int, int]:
     """(markdown, questions, already_answered) for a downloaded guide."""
     import canvas_scrape
@@ -109,14 +142,7 @@ def guide_markdown(path: Path, title: str) -> tuple[str, int, int]:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
         answered = len(style.units_from_text(text))
     lines = [l.rstrip() for l in text.splitlines()]
-    # blank line between paragraphs, but a chart's rows stay together as one Markdown table
-    kept = [l for l in lines if l.strip()]
-    body = ""
-    for i, l in enumerate(kept):
-        if i:
-            both_rows = l.lstrip().startswith("|") and kept[i - 1].lstrip().startswith("|")
-            body += "\n" if both_rows else "\n\n"
-        body += l
+    body = "\n\n".join(_blocks([l for l in lines if l.strip()]))
     md = f"# {title}\n\n{body}\n"
     import grade
     # questions/prompts, plus chart rows with an empty cell to fill

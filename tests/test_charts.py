@@ -104,3 +104,15 @@ def test_guide_markdown_keeps_chart_rows_together(tmp_path):
     md, qs, _ = ingest.guide_markdown(f, "t")
     assert "| The Southwest |  |\n| The Northeast |  |" in md
     assert qs == 2  # two chart rows to fill; the intro line is not a question
+
+
+def test_fill_tables_reads_a_sideways_chart():
+    import docx
+    d = docx.Document()
+    d.add_paragraph("Lesson 1")
+    t = d.add_table(rows=3, cols=2)
+    for i, n in enumerate(["Aztecs", "Inca", "Maya"]):
+        t.cell(i, 0).text = n
+    draft = "| Aztecs |  | Inca |  | Maya |  |\n|---|---|---|---|---|---|\n| Built Tenochtitlan. |  | Ruled the Andes. |  | Built temples. |  |\n"
+    assert fill_docx.fill_tables(d, draft) == 3
+    assert t.cell(1, 1).text == "Ruled the Andes."

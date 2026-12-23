@@ -51,6 +51,21 @@ def draft_tables(draft: str) -> list[list[list[str]]]:
     return tables
 
 
+def sideways_answers(dts: list[list[list[str]]], labels: set[str]) -> dict[str, str]:
+    """label -> answer for charts written sideways (label cells in a row, answers right below)."""
+    found = {}
+    for dt in dts:
+        for k in range(len(dt) - 1):
+            row, below = dt[k], dt[k + 1]
+            for j, c in enumerate(row):
+                key = grade.norm(c)
+                if key in labels and key not in found:
+                    ans = below[j] if j < len(below) and below[j] else (below[j + 1] if j + 1 < len(below) else "")
+                    if ans and grade.norm(ans) not in labels:
+                        found[key] = ans
+    return {k: v for k, v in found.items()}
+
+
 def fill_tables(d, draft: str) -> int:
     """Fill empty cells of each Word chart from the draft chart with the same row labels."""
     import guard
@@ -85,8 +100,21 @@ def fill_tables(d, draft: str) -> int:
             if sc > score:
                 best, score = dt, sc
         if not best or score < max(1, len(labels) // 2):
-            continue
+            # the writer sometimes turns a two-column chart sideways: labels across one row and each
+            # answer in the cell below its label. Read that layout too.
+            if len(rows[0]) == 2:
+                side = sideways_answers(dts, labels)
+                if len(side) >= max(1, len(labels) // 2):
+                    best, score = [[k, v] for k, v in side.items()], len(side)
+            if not best or score < max(1, len(labels) // 2):
+                continue
         by_label = {grade.norm(r[0]): r for r in best if r and r[0]}
+        def has_answer(src: list[str]) -> bool:  # a cell that is just another row's label is no answer
+            return any(c and grade.norm(c) not in labels for c in src[1:])
+        usable = sum(1 for r in rows if r and grade.norm(r[0]) in by_label and has_answer(by_label[grade.norm(r[0])]))
+        if not usable and len(rows[0]) == 2:  # matched rows have no answers: try the sideways layout
+            side = sideways_answers(dts, labels)
+            by_label = {k: [k, v] for k, v in side.items()}
         for r, row in zip(tbl.rows, rows):
             src = by_label.get(grade.norm(row[0])) if row and row[0] else None
             if not src:
