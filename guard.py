@@ -1,6 +1,6 @@
 """What this tool will never answer: tests, quizzes, exams, DBQs and other graded writing tasks.
 
-  python guard.py strip guides/<stem>.md [--out FILE]   the guide without those parts (for the writer)
+  python guard.py strip guides/<stem>.md [--out FILE] [--skipped FILE]   the guide without those parts (for the writer)
 
 Study guides sometimes include a DBQ/HIPP exercise, an essay or thesis prompt, or test questions.
 Those are left blank: a section whose heading or prompt is one of them is removed before the writer
@@ -60,8 +60,11 @@ def main(argv: list[str]) -> int:
         open(argv[argv.index("--out") + 1], "w", encoding="utf-8").write(text)
     else:
         sys.stdout.write(text)
-    for s in skipped:
-        print(f"skipped (never answered): {s}", file=sys.stderr)
+    notes = "".join(f"skipped (never answered): {s}\n" for s in skipped)
+    if "--skipped" in argv:  # a file, not stderr: PowerShell 5.1 treats stderr as an error
+        open(argv[argv.index("--skipped") + 1], "w", encoding="utf-8").write(notes)
+    else:
+        sys.stderr.write(notes)
     return 0
 
 

@@ -154,7 +154,8 @@ if ($Guide) {
 function Invoke-GapFill($stem, [string]$draftText) {
     $in = Join-Path $OutAbs "$stem-gapfill-in.md"; $outF = Join-Path $OutAbs "$stem-gapfill-out.md"; $ex = Join-Path $OutAbs "$stem-gapfill-passages.md"
     [IO.File]::WriteAllText($in, $draftText, [Text.Encoding]::UTF8)
-    $msg = & python (Join-Path $Dir "fill_gaps.py") $stem $in $outF $ex 2>&1 | Out-String
+    # stderr from a native command is a terminating error under "Stop" in PowerShell 5.1
+    $msg = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "fill_gaps.py") $stem $in $outF $ex 2>&1 } | Out-String
     Write-RunLog ("  " + $msg.Trim())
     $res = @{ draft = $draftText; extra = "" }
     if ((Test-Path $outF) -and (Get-Item $outF).Length -gt 0) { $res.draft = To-Ascii (Read-T $outF) }
@@ -182,7 +183,7 @@ function Process-OneGuide {
     if ($source.Length -gt $maxSrc) {
         $env:PYTHONIOENCODING = "utf-8"
         $selF = Join-Path $OutAbs "$stem-selected.md"
-        & python (Join-Path $Dir "select_source.py") $stem --max $maxSrc --out $selF 2>$null | Out-Null
+        & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "select_source.py") $stem --max $maxSrc --out $selF 2>$null } | Out-Null
         $sel = if (Test-Path $selF) { Read-T $selF } else { "" }
         Remove-Item $selF -ErrorAction SilentlyContinue
         if ($sel.Trim().Length -gt 1000) { Write-RunLog "  source $($source.Length) chars -> $($sel.Length) most relevant chars"; $source = $sel }
@@ -205,7 +206,7 @@ function Process-OneGuide {
     # are removed before the writer sees the guide, so they stay blank in the filled copy.
     $guardErr = Join-Path $OutAbs "$stem-guard.txt"
     $guardF = Join-Path $OutAbs "$stem-guarded.md"
-    & python (Join-Path $Dir "guard.py") strip $g.FullName --out $guardF 2>$guardErr | Out-Null
+    & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "guard.py") strip $g.FullName --out $guardF --skipped $guardErr 2>$null } | Out-Null
     $guarded = if (Test-Path $guardF) { Read-T $guardF } else { "" }
     Remove-Item $guardF -ErrorAction SilentlyContinue
     if (-not $guarded.Trim()) { throw "guard.py failed for $stem - not writing anything" }
@@ -335,7 +336,7 @@ function Process-OneGuide {
         $py = (Get-Command python -ErrorAction SilentlyContinue).Source
         if ($py -and $draft) {
             $env:PYTHONIOENCODING = "utf-8"
-            $gout = & $py (Join-Path $Dir "grade.py") --latest $stem 2>&1 | Out-String
+            $gout = & { $ErrorActionPreference = "Continue"; & $py (Join-Path $Dir "grade.py") --latest $stem 2>&1 } | Out-String
             $gj = Join-Path $OutAbs "$stem-grade.json"
             if (Test-Path -LiteralPath $gj) {
                 $status.grade = [double]((Get-Content -LiteralPath $gj -Raw | ConvertFrom-Json).score)

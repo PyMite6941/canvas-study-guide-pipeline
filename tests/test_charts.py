@@ -67,3 +67,26 @@ def test_fill_tables_fills_matching_chart_and_skips_hipp():
     assert n == 2
     assert t.cell(0, 1).text == "Pueblo farmers built adobe homes."
     assert h.cell(0, 1).text == "" and h.cell(1, 1).text == ""  # HIPP part stays blank
+
+
+def test_docx_text_keeps_empty_chart_columns():
+    import docx
+    import canvas_scrape
+    d = docx.Document()
+    t = d.add_table(rows=2, cols=4)
+    for i, h in enumerate(["", "Spanish", "French", "Dutch"]):
+        t.cell(0, i).text = h
+    t.cell(1, 0).text = "Religion"
+    rows = [l for l in canvas_scrape.docx_text(d).splitlines() if l.startswith("|")]
+    assert rows[1] == "| Religion |  |  |  |"
+
+
+def test_guard_reports_skipped_parts_in_a_file_not_stderr(tmp_path):
+    import subprocess
+    g = tmp_path / "g.md"
+    g.write_text("# T\n\n## HIPP Practice\n\nHIPP this document.\n\n## A\n\nWhat was it?\n", encoding="utf-8")
+    out, sk = tmp_path / "o.md", tmp_path / "s.txt"
+    r = subprocess.run([sys.executable, str(ROOT / "guard.py"), "strip", str(g), "--out", str(out), "--skipped", str(sk)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and r.stderr == ""
+    assert "HIPP" not in out.read_text(encoding="utf-8") and "HIPP Practice" in sk.read_text(encoding="utf-8")

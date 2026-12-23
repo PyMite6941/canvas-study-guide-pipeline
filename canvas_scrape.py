@@ -191,11 +191,12 @@ def docx_text(d) -> str:
                 out.append(("## " if p.style.name.lower().startswith("heading") else "") + t)
         elif tag == "tbl":
             for row in Table(el, d).rows:
-                cells = []
+                cells, seen = [], []
                 for c in row.cells:
-                    ct = " ".join(c.text.split())
-                    if not cells or cells[-1] != ct:  # merged cells repeat
-                        cells.append(ct)
+                    if any(c._tc is x for x in seen):  # a merged cell repeats the same element
+                        continue
+                    seen.append(c._tc)
+                    cells.append(" ".join(c.text.split()))
                 if any(cells):
                     out.append("| " + " | ".join(cells) + " |")
     return "\n\n".join(out)
