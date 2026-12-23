@@ -1,0 +1,43 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - name: python libraries
+        run: python -m pip install -r requirements.txt
+      - name: grader tests
+        run: python -m unittest discover tests -v
+      - name: python compiles
+        run: python -m py_compile grade.py style.py ingest.py fill_docx.py canvas_scrape.py select_source.py make_guide.py refresh_cookie_pw.py dashboard/server.py
+      - name: PowerShell scripts parse
+        shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem -Recurse -Filter *.ps1 | ForEach-Object {
+            $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$e)
+            if ($e) { $bad++; $e | ForEach-Object { Write-Host "$($_.Extent.File):$($_.Extent.StartLineNumber) $($_.Message)" } }
+          }
+          exit $bad
+      - name: dashboard JS parses
+        run: node --check dashboard/static/app.js
+      - name: no secrets committed
+        shell: bash
+        run: |
+          ! git grep -nE "canvas_session=[A-Za-z0-9%_-]{40,}|sk-[A-Za-z0-9]{24,}|GOCSPX-|gho_[A-Za-z0-9]{20,}" -- . ':!.github'
+      - name: uninstall never deletes without being told
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force guides, out | Out-Null
+          Set-Content guides/ci-m1.md "What is CI?"; Set-Content out/ci-m1-draft.md "draft"
+          "" | powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1 -Everything -WhatIf
+          "nope" | powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1 -Everything
+          if (-not (Test-Path guides/ci-m1.md) -or -not (Test-Path out/ci-m1-draft.md) -or -not (Test-Path setup.ps1)) { throw "uninstall deleted data without being told" }
+          Write-Host "data intact"
+      - name: setup check mode runs on a clean machine
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -CheckOnly

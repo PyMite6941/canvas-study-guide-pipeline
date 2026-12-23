@@ -1,0 +1,44 @@
+# Allowlist: ignore everything, then opt in. Keeps cookies, keys, course content,
+# student answers, drafts and logs out of git by default.
+/*
+!/.gitignore
+!/README.md
+!/QUICKSTART.md
+!/Start Here.bat
+!/Study Helper.bat
+!/study.ps1
+!/style.py
+!/ingest.py
+!/fill_docx.py
+!/canvas_scrape.py
+!/select_source.py
+!/make_guide.py
+!/requirements.txt
+!/uninstall.ps1
+!/Uninstall.bat
+!/LICENSE
+!/setup.ps1
+!/run-all.ps1
+!/run-pipeline.ps1
+!/run-canvas-mcp.ps1
+!/refresh_cookie_pw.py
+!/refresh-cookie.ps1
+!/cdp-cookie.js
+!/grade.py
+!/writer_system.txt
+!/auditor_system.txt
+!/samples.example.txt
+!/pipeline.config.example.json
+!/mcp/
+!/examples/
+!/tests/
+!/.github/
+!/.clinerules/
+/.clinerules/02-write-like-me.md
+!/dashboard/
+/dashboard/.proxy-secret
+/dashboard/config.json
+/dashboard/run/
+__pycache__/
+*.pyc
+*.log

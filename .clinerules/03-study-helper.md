@@ -1,0 +1,22 @@
+# Canvas Study Helper - how to run it
+
+This folder is a tool that fills in Canvas course study guides from that course's own material.
+When the user asks you to work on study guides, use these commands (PowerShell, from this folder).
+Do not write study-guide answers yourself: the pipeline does that, with an accuracy check.
+
+| Want | Command |
+|---|---|
+| Process study guides just downloaded from Canvas | `.\run-pipeline.ps1 -Inbox` |
+| One guide (pulls the module from Canvas if needed) | `.\run-pipeline.ps1 -Guide <course>-m<N>` |
+| Redo a guide with fresh course material | `.\run-pipeline.ps1 -Guide <course>-m<N> -RefreshSource -Redo` |
+| See courses / modules | `python canvas_scrape.py courses` / `python canvas_scrape.py modules <course>` |
+| Fix the Canvas sign-in | `python refresh_cookie_pw.py --force` (the user must be signed in to Canvas in Chrome) |
+| Re-grade | `python grade.py <course>-m<N>` |
+| Learn the student's style from their own writing | `python style.py build <files>` |
+
+- Guides live in `guides/<course>-m<N>.md`; course material in `sources/`; results in `out/`;
+  filled Word copies in the user's `Downloads\Completed Study Guides`.
+- Course short names and ids are in `pipeline.config.json`.
+- Never pass the Canvas login (cookie) through chat or into files other than the configs the scripts use.
+- Never open or answer quizzes or tests, and never submit anything to Canvas.
+- Report results honestly: the verdict, grade and "Not covered" count from `out/<stem>-status.json`.

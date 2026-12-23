@@ -1,0 +1,5 @@
+# samples.txt - YOUR real answers, used only to copy your writing voice (never their facts).
+# One per line: Q: <question> A: <your answer>. 15+ lines works best. Run make_voice_rules.py after editing.
+# --- samples below this line ---
+Q: What was the Stamp Act? A: A tax on paper goods that made the colonists really mad since they had no say in it.
+Q: Why did the colonists boycott British goods? A: To hurt British merchants so Parliament would cancel the taxes.

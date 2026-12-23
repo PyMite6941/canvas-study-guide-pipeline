@@ -1,0 +1,332 @@
+﻿# run-all.ps1 - process every guide in guides\ with its matching source in sources\
+# Modes:
+#   .\run-all.ps1                      sequential, all guides (default)
+#   .\run-all.ps1 -Guide guide_01      process only one guide
+#   .\run-parallel.ps1                 parallel, all guides (see run-parallel.ps1)
+# Logging: every model call, response, and verdict is written to logs/run/<stem>-<timestamp>.log
+[CmdletBinding()]
+param(
+    [string]$Dir = "",
+    [string]$OutDir = "out",
+    [string]$Guide = ""
+)
+$ErrorActionPreference = "Stop"
+# Reasoning models spend part of max_tokens on hidden reasoning; 2048 truncated M8 drafts.
+$MAXTOKENS = 8192
+$AUDITOR_MAXTOKENS = 12288
+$MAX_RETRY_TOKENS = 16384
+if (-not $Dir) {
+    if ($PSScriptRoot) { $Dir = $PSScriptRoot }
+    elseif ($MyInvocation.MyCommand.Path) { $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    else { $Dir = (Get-Location).Path }
+}
+$Dir = [System.IO.Path]::GetFullPath($Dir)
+Set-Location -LiteralPath $Dir
+$OutAbs = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $Dir $OutDir }
+$OutAbs = [System.IO.Path]::GetFullPath($OutAbs)
+if (-not (Test-Path -LiteralPath $OutAbs)) { New-Item -ItemType Directory -Path $OutAbs -Force | Out-Null }
+
+# --- Logging setup ---
+$logDir = Join-Path $Dir "logs\run"
+if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+$runStamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$runLog = Join-Path $logDir "run-$runStamp.log"
+function Write-RunLog($m) {
+    $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
+    Add-Content -Path $runLog -Value $line
+    Write-Host $line
+}
+function Write-ModelLog($guide, $model, $role, $content) {
+    $ml = Join-Path $logDir "$($guide)-$runStamp-$model.log"
+    $entry = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ROLE=$role`n`n$content`n`n---END---`n"
+    Add-Content -Path $ml -Value $entry
+}
+
+Write-RunLog ""
+Write-RunLog "  Working dir: $Dir"
+Write-RunLog "  Output dir : $OutAbs"
+Write-RunLog "  Run stamp  : $runStamp"
+Write-RunLog "  Log dir    : $logDir"
+
+# Pre-flight
+# OmniRoute key: env var, else Cline's MCP config, else Cursor's
+$key = [string]$env:OMNIROUTE_API_KEY
+foreach ($cfgFile in @((Join-Path $env:USERPROFILE ".cline\data\settings\cline_mcp_settings.json"), (Join-Path $env:USERPROFILE ".cursor\mcp.json"))) {
+    if ($key -or -not (Test-Path -LiteralPath $cfgFile)) { continue }
+    try {
+        $o = (Get-Content -LiteralPath $cfgFile -Raw | ConvertFrom-Json).mcpServers.omniroute
+        $key = [string]$(if ($o.transport) { $o.transport.env.OMNIROUTE_API_KEY } else { $o.env.OMNIROUTE_API_KEY })
+    } catch { }
+}
+if (-not $key -or $key -like "sk-your*") { throw "No OmniRoute API key - run setup (Start Here.bat) or set OMNIROUTE_API_KEY" }
+$base = "http://127.0.0.1:20128/v1"
+try {
+    # /api/health is instant; /v1/models lists ~1000 models and can take 25s+
+    $null = Invoke-WebRequest -Uri "http://127.0.0.1:20128/api/health" -UseBasicParsing -TimeoutSec 30
+    Write-RunLog "  OmniRoute  : HTTP 200"
+} catch {
+    Write-RunLog "  OmniRoute  : NOT RUNNING - start with: omniroute --no-open"
+    exit 1
+}
+
+function To-Ascii([string]$s) {
+    if (-not $s) { return "" }
+    $s = $s -replace [char]0x2014,'-' -replace [char]0x2013,'-' -replace [char]0x2018,"'" -replace [char]0x2019,"'"
+    $s = $s -replace [char]0x201C,'"' -replace [char]0x201D,'"' -replace [char]0x2026,'...' -replace [char]0x00A0,' '
+    # strip accents (Genêt -> Genet) instead of blanking them
+    $s = [regex]::Replace($s.Normalize([Text.NormalizationForm]::FormD), '\p{Mn}', '')
+    return [regex]::Replace($s, '[^\x09\x0A\x0D\x20-\x7E]', ' ')
+}
+function Read-T($p) {
+    if (-not (Test-Path -LiteralPath $p)) { return "" }
+    return (To-Ascii (Get-Content -LiteralPath $p -Raw -Encoding UTF8))
+}
+function Strip-F($t) {
+    $t = ([string]$t).Trim(); $f = ([string][char]96) * 3
+    $m = [regex]::Match($t, "(?s)$f(?:markdown|json)?\s*\r?\n(.*?)$f")
+    if ($m.Success) { return $m.Groups[1].Value.Trim() }
+    return $t
+}
+function Chat($model, $system, $user, [int]$max = 4096, $guideTag = "run") {
+    $obj = @{ model=$model; messages=@(@{role='system';content=$system},@{role='user';content=$user}); max_tokens=$max; temperature=0.2 }
+    $json = $obj | ConvertTo-Json -Depth 6 -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+    $start = Get-Date
+    $last = ""
+    for ($i=1; $i -le 3; $i++) {
+        try {
+            $resp = Invoke-RestMethod -Uri "$base/chat/completions" -Method Post `
+                -Headers @{Authorization="Bearer $key"} -ContentType "application/json; charset=utf-8" `
+                -Body $bytes -TimeoutSec 300
+            $elapsed = ((Get-Date) - $start).TotalSeconds
+            $content = [string]$resp.choices[0].message.content
+            $finish = [string]$resp.choices[0].finish_reason
+            Write-RunLog ("    [$model] max $max tokens, {0:N1}s, response $($content.Length) chars, finish=$finish" -f $elapsed)
+            # Log the full exchange for thinking/eval review
+            $logEntry = "===== MODEL CALL ====="
+            $logEntry += "`nMODEL=$model"
+            $logEntry += "`nMAX_TOKENS=$max"
+            $logEntry += "`nELAPSED_SECONDS=$elapsed"
+            $logEntry += "`nATTEMPT=$i"
+            $logEntry += "`n===== SYSTEM ====="
+            $logEntry += "`n$system"
+            $logEntry += "`n===== USER ====="
+            $logEntry += "`n$user"
+            $logEntry += "`n===== RESPONSE ====="
+            $logEntry += "`n$content"
+            $logEntry += "`n===== END MODEL CALL ====="
+            Add-Content -Path (Join-Path $logDir "$guideTag-$runStamp-$model.log") -Value ($logEntry + "`n")
+            return $resp
+        } catch {
+            $last = $_.Exception.Message
+            try { $r = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream()); $t=$r.ReadToEnd(); if ($t) { $last=$t } } catch {}
+            Write-RunLog "    retry $i/3: $($last.Substring(0,[Math]::Min(140,$last.Length)))" -ForegroundColor Yellow
+            if ($i -lt 3) { Start-Sleep -Seconds 15 }
+        }
+    }
+    throw "call failed: $last"
+}
+
+$writerSys  = Read-T (Join-Path $Dir "writer_system.txt")
+$auditorSys = Read-T (Join-Path $Dir "auditor_system.txt")
+# Style: style_rules.txt (built by style.py from the student's writing - numbers and blanked
+# patterns only, no old answers). Legacy samples.txt is used only if no profile exists yet.
+$styleRules = Read-T (Join-Path $Dir "style_rules.txt")
+$samples    = if ($styleRules.Trim()) { "" } else { ((Read-T (Join-Path $Dir "samples.txt")) -split "`n" | Where-Object { $_.Trim() -and $_ -notmatch '^\s*#' }) -join "`n" }
+if (-not $styleRules.Trim() -and -not $samples.Trim()) { $styleRules = "STYLE: short, plain answers, usually one sentence of 10-25 words. Start straight with the content." }
+
+$guideFolder  = Join-Path $Dir "guides"
+$sourceFolder = Join-Path $Dir "sources"
+$allGuides = @(Get-ChildItem -LiteralPath $guideFolder -Filter "*.md" -File | Sort-Object Name)
+
+# Filter to a single guide if -Guide was specified
+if ($Guide) {
+    $guides = @($allGuides | Where-Object { $_.Name -eq $Guide -or $_.BaseName -eq $Guide -or $_.Name -eq ($Guide + ".md") })
+    if ($guides.Count -eq 0) { throw "Guide '$Guide' not found in $guideFolder" }
+    Write-RunLog "  Single-guide mode: $($guides[0].Name)"
+} else {
+    $guides = $allGuides
+    if ($guides.Count -eq 0) { throw "No .md files in $guideFolder" }
+}
+
+function Process-OneGuide {
+    param(
+        $g, $writerSys, $auditorSys, $samples, $sourceFolder, $Dir, $OutAbs, $MAXTOKENS, $base, $key, $logDir, $runStamp
+    )
+    $nn = ""
+    $stem = $g.BaseName
+    $guideTag = $stem
+
+    # find matching source by same basename; fall back to source.md
+    # No fallback to root source.md: answering one module's questions from another
+    # module's material is exactly the failure this pipeline must never produce.
+    $srcPath = Join-Path $sourceFolder "$stem.md"
+    $source = Read-T $srcPath
+    # Big modules (textbook chapters linked from the pages): keep lesson pages whole and add the
+    # textbook passages most relevant to this guide's questions, so the model sees what matters.
+    $maxSrc = 20000
+    if ($source.Length -gt $maxSrc) {
+        $env:PYTHONIOENCODING = "utf-8"
+        $sel = & python (Join-Path $Dir "select_source.py") $stem --max $maxSrc 2>$null | Out-String
+        if ($sel.Trim().Length -gt 1000) { Write-RunLog "  source $($source.Length) chars -> $($sel.Length) most relevant chars"; $source = $sel }
+    }
+    $srcName = if (Test-Path -LiteralPath $srcPath) { Split-Path -Leaf $srcPath } else { "(none)" }
+
+    $result = [pscustomobject]@{
+        N       = $nn
+        Guide   = $g.Name
+        Source  = $srcName
+        Verdict = "ERROR"
+        Chars   = 0
+    }
+
+    Write-RunLog ""
+    Write-RunLog "=== $($g.Name)  [source: $srcName] ==="
+
+    $guideText = Read-T $g.FullName
+    $verdict = "ERROR"
+    $draft = ""
+    $truncated = $false
+    $draftPath = Join-Path $OutAbs "$stem-draft.md"
+    $auditPath = Join-Path $OutAbs "$stem-audit.json"
+    $statusPath = Join-Path $OutAbs "$stem-status.json"
+    $histDir = Join-Path $OutAbs "history"
+    if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
+    $prevVerdict = ""
+    if (Test-Path -LiteralPath $statusPath) { try { $prevVerdict = [string](Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json).verdict } catch {} }
+    $committed = $false
+    try {
+        if ($source.Trim().Length -lt 200) {
+            $verdict = "NO_SOURCE"
+            throw "sources\$stem.md is missing or nearly empty - pull the Canvas module first (no fallback to another module's source)"
+        }
+        # Leak guard: drop any voice sample whose question is in THIS guide, otherwise the
+        # writer copies the student's old answer instead of answering from the source.
+        $normQ = { param($t) (($t -replace "[^A-Za-z0-9 ]", " ") -replace "\s+", " ").Trim().ToLower() }
+        $guideQs = @{}
+        foreach ($l in ($guideText -split "`n")) { if ($l.Trim().EndsWith("?")) { $guideQs[(& $normQ $l)] = $true } }
+        $kept = @(); $dropped = 0
+        foreach ($l in ($samples -split "`n")) {
+            $m = [regex]::Match($l, "^\s*Q:\s*(.*?)\s+A:")
+            $q2 = if ($m.Success) { $m.Groups[1].Value } else { ($l -replace "^\s*Q:\s*", "") }
+            if ($guideQs.ContainsKey((& $normQ $q2))) { $dropped++ } else { $kept += $l }
+        }
+        if ($dropped -and -not $styleRules.Trim()) { Write-RunLog "  leak guard: withheld $dropped voice sample(s) that answer this guide's questions" }
+        $samplesForGuide = $kept -join "`n"
+        $styleBlock = if ($styleRules.Trim()) { $styleRules } else { "STYLE SAMPLES (match the writing style of the answers only - never use their facts):`n`n$samplesForGuide" }
+        $writerUser = "$styleBlock`n`nSOURCE:`n`n$source`n`nGUIDE SECTION:`n`n$guideText"
+        $est = [int](($writerSys.Length + $writerUser.Length) / 4)
+        if ($est -gt 6500) { Write-RunLog "  WARN: writer prompt ~$est tokens (Groq TPM=8000) - trim source or split guide" }
+
+        # --- writer, with truncation guard ---
+        $tok = $MAXTOKENS
+        $resp = Chat "zdr-writer" $writerSys $writerUser $tok $guideTag
+        if ([string]$resp.choices[0].finish_reason -eq "length" -or -not [string]$resp.choices[0].message.content) {
+            $tok = $MAX_RETRY_TOKENS
+            Write-RunLog "  writer output truncated - retrying with max $tok tokens"
+            $resp = Chat "zdr-writer" $writerSys $writerUser $tok $guideTag
+        }
+        $draft = To-Ascii (Strip-F ($resp.choices[0].message.content))
+        if ([string]$resp.choices[0].finish_reason -eq "length" -or -not $draft) {
+            $truncated = $true
+            $verdict = "TRUNCATED"
+            $bad = Join-Path $histDir "$stem-$runStamp-draft.TRUNCATED.md"
+            [IO.File]::WriteAllText($bad, $draft, [Text.Encoding]::UTF8)
+            throw "writer still truncated at $tok tokens - kept previous draft; partial saved to $bad"
+        }
+        Write-RunLog "  writer draft ($($draft.Length) chars)"
+        [IO.File]::WriteAllText((Join-Path $histDir "$stem-$runStamp-draft.md"), $draft, [Text.Encoding]::UTF8)
+
+        # --- auditor ---
+        $auditorUser = "SOURCE:`n`n$source`n`nORIGINAL_GUIDE:`n`n$guideText`n`nDRAFT:`n`n$draft"
+        $ar = Chat "zdr-auditor" $auditorSys $auditorUser $AUDITOR_MAXTOKENS $guideTag
+        $audit = To-Ascii (Strip-F ($ar.choices[0].message.content))
+        try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
+
+        if ($verdict -eq "FAIL") {
+            Write-RunLog "  audit FAIL - retrying writer once..."
+            $fb = ""
+            try {
+                $aj = $audit | ConvertFrom-Json
+                $fb = (@($aj.unsupported_claims) + @($aj.missing_questions) + @($aj.wording_changes) + @($aj.ai_phrasing_flags) | Where-Object { $_ }) -join "; "
+            } catch {}
+            $writerUser2 = $writerUser + "`n`nThe previous draft failed audit. Fix these issues and nothing else:`n$fb"
+            $resp2 = Chat "zdr-writer" $writerSys $writerUser2 $tok $guideTag
+            $draft2 = To-Ascii (Strip-F ($resp2.choices[0].message.content))
+            if ([string]$resp2.choices[0].finish_reason -ne "length" -and $draft2) {
+                $ar2 = Chat "zdr-auditor" $auditorSys "SOURCE:`n`n$source`n`nORIGINAL_GUIDE:`n`n$guideText`n`nDRAFT:`n`n$draft2" $AUDITOR_MAXTOKENS $guideTag
+                $audit2 = To-Ascii (Strip-F ($ar2.choices[0].message.content))
+                try { $verdict = [string]($audit2 | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
+                $draft = $draft2; $audit = $audit2
+            } else {
+                Write-RunLog "  retry draft truncated - keeping first draft + FAIL audit"
+            }
+        }
+
+        # Archive every complete run; only replace the live outputs if this run is
+        # PASS or there was no previous PASS to protect.
+        [IO.File]::WriteAllText((Join-Path $histDir "$stem-$runStamp-draft.md"), $draft, [Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText((Join-Path $histDir "$stem-$runStamp-audit.json"), $audit, [Text.Encoding]::UTF8)
+        if ($verdict -eq "PASS" -or $prevVerdict -ne "PASS") {
+            [IO.File]::WriteAllText($draftPath, $draft, [Text.Encoding]::UTF8)
+            [IO.File]::WriteAllText($auditPath, $audit, [Text.Encoding]::UTF8)
+            $committed = $true
+            Write-RunLog "  wrote $stem-draft.md + $stem-audit.json"
+        } else {
+            Write-RunLog "  new verdict $verdict - kept previous PASS outputs; this run is in out\history"
+        }
+    } catch {
+        Write-RunLog "  ERROR: $($_.Exception.Message)"
+    }
+
+    $notCovered = 0
+    if ($draft) { $notCovered = ([regex]::Matches($draft, 'Not covered in the materials')).Count }
+    $status = [ordered]@{
+        guide = $g.Name; source = $srcName; verdict = $verdict; chars = $draft.Length
+        not_covered = $notCovered; truncated = $truncated; run_stamp = $runStamp
+        finished_at = (Get-Date).ToString("s"); committed = $committed
+    }
+    if ($committed -or $prevVerdict -eq "") {
+        [IO.File]::WriteAllText($statusPath, ($status | ConvertTo-Json), [Text.Encoding]::UTF8)
+    }
+    # Grade this run (structure, audit, voice match, AI phrasing, sample copying)
+    try {
+        $py = (Get-Command python -ErrorAction SilentlyContinue).Source
+        if ($py -and $draft) {
+            $env:PYTHONIOENCODING = "utf-8"
+            $gout = & $py (Join-Path $Dir "grade.py") --latest $stem 2>&1 | Out-String
+            $gj = Join-Path $OutAbs "$stem-grade.json"
+            if (Test-Path -LiteralPath $gj) {
+                $status.grade = [double]((Get-Content -LiteralPath $gj -Raw | ConvertFrom-Json).score)
+                Write-RunLog "  grade: $($status.grade) / 100"
+                if ($committed) { [IO.File]::WriteAllText($statusPath, ($status | ConvertTo-Json), [Text.Encoding]::UTF8) }
+                Copy-Item -LiteralPath $gj -Destination (Join-Path $histDir "$stem-$runStamp-grade.json") -Force
+            }
+        }
+    } catch { Write-RunLog "  grade failed: $($_.Exception.Message)" }
+    Add-Content -Path (Join-Path $histDir "runs.jsonl") -Value ($status | ConvertTo-Json -Compress)
+
+    $result.Verdict = $verdict
+    $result.Chars = if ($draft) { $draft.Length } else { 0 }
+    Write-RunLog "  verdict: $verdict"
+    return $result
+}
+
+$summary = @()
+$n = 0
+foreach ($g in $guides) {
+    $n++
+    $nn = "{0:D2}" -f $n
+    $r = Process-OneGuide -g $g -writerSys $writerSys -auditorSys $auditorSys -samples $samples -sourceFolder $sourceFolder -Dir $Dir -OutAbs $OutAbs -MAXTOKENS $MAXTOKENS -base $base -key $key -logDir $logDir -runStamp $runStamp
+    $r.N = $nn
+    $summary += $r
+}
+
+Write-RunLog ""
+Write-RunLog "=== SUMMARY ==="
+$summary | Format-Table -AutoSize | Out-String | ForEach-Object { Write-RunLog $_ }
+
+$pass = @($summary | Where-Object { $_.Verdict -eq "PASS" }).Count
+Write-RunLog "  $pass / $($summary.Count) PASS"
+Write-RunLog ""
+Write-RunLog "Outputs in: $OutAbs"

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canvas Study Helper</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Canvas Study Helper</h1>
+    <p class="sub" id="whoami">connecting…</p>
+  </div>
+  <div class="health" id="health"></div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main>
+  <div class="grid2">
+    <section class="card" id="new-card">
+      <div class="card-head">
+        <h2>New study guide</h2>
+        <button id="inbox-run" class="btn small ghost" title="Pick up study guides you downloaded from Canvas">Check Downloads</button>
+      </div>
+      <div class="form">
+        <div class="form-row">
+          <label for="ng-course">Course</label>
+          <select id="ng-course"></select>
+          <button id="course-add-open" class="btn small ghost" type="button" title="Add a class from your Canvas account">+ class</button>
+          <label for="ng-module">Module</label>
+          <select id="ng-module"><option value="">loading…</option></select>
+        </div>
+        <p class="hint">Leave the questions empty and it downloads the module's study guide from Canvas for you.</p>
+        <div id="course-add" class="hidden">
+          <label for="ca-pick">Your Canvas classes</label>
+          <div class="form-row">
+            <select id="ca-pick"></select>
+            <input id="ca-name" placeholder="short name, e.g. history1" maxlength="20">
+            <button id="ca-save" class="btn small" type="button">Add</button>
+          </div>
+        </div>
+        <label for="ng-docx">Study guide questions (optional): upload the .docx…</label>
+        <input type="file" id="ng-docx" accept=".docx">
+        <label for="ng-questions">…or paste the questions (each ends with “?”)</label>
+        <textarea id="ng-questions" rows="4" placeholder="Lesson 1: ...&#10;What was ...?&#10;Why did ...?"></textarea>
+        <label for="ng-source">Course material</label>
+        <div class="form-row">
+          <label class="check"><input type="radio" name="ng-src" value="canvas" checked> Pull the module from Canvas automatically</label>
+          <label class="check"><input type="radio" name="ng-src" value="paste"> Paste it</label>
+        </div>
+        <textarea id="ng-source" rows="4" class="hidden" placeholder="Paste the module's page text here"></textarea>
+        <div class="viewer-foot">
+          <span id="ng-note" class="muted">Answers come only from the course material. Gaps are marked, never guessed.</span>
+          <button id="ng-run" class="btn">Create + fill in</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="style-card">
+      <div class="card-head"><h2>Your writing style</h2></div>
+      <div id="style-summary" class="muted">loading…</div>
+      <details>
+        <summary>Teach it from your writing</summary>
+        <p class="hint">Paste 10+ of your own answers or paragraphs. Only style numbers and blanked sentence patterns are saved: your text is not stored.</p>
+        <textarea id="style-text" rows="5" placeholder="Paste your own writing here"></textarea>
+        <div class="viewer-foot"><span id="style-note" class="muted"></span><button id="style-run" class="btn small">Learn my style</button></div>
+      </details>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Guides</h2>
+      <div class="actions">
+        <button id="run-all" class="btn">Write + audit all</button>
+        <button id="refresh" class="btn ghost">Refresh</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="guides">
+        <thead><tr>
+          <th>Guide</th><th>Questions</th><th>Source</th><th>Verdict</th><th>Grade</th>
+          <th>Not covered</th><th>Last run</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="hint">Each guide uses only its own module's material (<code>sources/&lt;guide&gt;.md</code>), never another module's. Filled Word copies go to <code>Downloads\Completed Study Guides</code>.</p>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <div class="card-head">
+        <h2>OmniRoute</h2>
+        <div class="actions">
+          <a id="omni-ui" class="btn small ghost" target="_blank" rel="noopener">Open OmniRoute UI</a>
+        </div>
+      </div>
+      <p id="omni-summary" class="muted">loading…</p>
+      <div class="table-wrap">
+        <table id="combos">
+          <thead><tr><th>Combo</th><th>Fallback chain</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">Test sends a one-line prompt through the combo and shows which provider answered.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Cline</h2>
+        <div class="actions">
+          <button id="canvas-check" class="btn small ghost">Check Canvas session</button>
+          <button id="cookie-refresh" class="btn small ghost">Refresh cookie</button>
+        </div>
+      </div>
+      <p id="cline-summary" class="muted">loading…</p>
+      <div class="model-row">
+        <label for="cline-model">Cline model (via OmniRoute)</label>
+        <select id="cline-model"></select>
+        <button id="cline-model-save" class="btn small">Use</button>
+      </div>
+      <div id="cline-issues"></div>
+      <div class="table-wrap">
+        <table id="mcp">
+          <thead><tr><th>MCP server</th><th>Config</th><th>Runs</th><th>Status</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Run a Cline task</h2>
+      <span class="muted">Runs in this project folder with your MCP servers. A no-fabrication rule is prepended to every prompt.</span>
+    </div>
+    <div class="form-row">
+      <label for="cline-preset">Quick task</label>
+      <select id="cline-preset">
+        <option value="">Write your own…</option>
+        <option value="Run .\run-pipeline.ps1 -Inbox in this folder and report the summary it prints (guides, verdicts, grades, filled copies).">Process new study guides from Downloads</option>
+        <option value="Read every out/*-status.json and out/*-grade.json in this folder and give me a table: guide, verdict, grade, number of 'Not covered' answers, and the top issue. Do not change any files.">Status of all my guides</option>
+        <option value="Use the canvas MCP tools to list my active courses, then for each course list its modules in order. Do not open quizzes. Do not change anything.">List my courses and modules</option>
+        <option value="Check each MCP server I have configured (omniroute, canvas, playwright, gdrive) with one harmless read-only call each, and report which work and which fail, with the error. Do not change anything.">Check every MCP connection</option>
+        <option value="Run python canvas_scrape.py courses in this folder, compare the result with the courses in pipeline.config.json, and tell me which of my Canvas classes are not set up yet. Do not change files.">Which classes aren't set up yet?</option>
+      </select>
+    </div>
+    <textarea id="cline-prompt" rows="3" maxlength="6000"
+      placeholder="e.g. Use the canvas MCP to list the modules in my first course and save the list to modules_list.txt"></textarea>
+    <div class="viewer-foot">
+      <label class="check"><input type="checkbox" id="cline-plan"> Plan only (no changes)</label>
+      <button id="cline-run" class="btn">Run with Cline</button>
+    </div>
+    <details class="sessions">
+      <summary>Recent Cline sessions</summary>
+      <div class="table-wrap">
+        <table id="cline-sessions">
+          <thead><tr><th>Started</th><th>Status</th><th>Model</th><th>Prompt</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="card" id="job-card">
+    <div class="card-head">
+      <h2>Job</h2>
+      <div class="actions">
+        <span id="job-label" class="muted">idle</span>
+        <button id="job-cancel" class="btn danger hidden">Cancel</button>
+      </div>
+    </div>
+    <pre id="job-log" class="log">No job started in this session.</pre>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <div class="card-head"><h2>Recent runs</h2></div>
+      <div class="table-wrap">
+        <table id="history">
+          <thead><tr><th>Finished</th><th>Guide</th><th>Verdict</th><th>Grade</th><th>Kept</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Logs</h2></div>
+      <ul id="logs" class="loglist"></ul>
+    </section>
+  </div>
+</main>
+
+<dialog id="viewer">
+  <form method="dialog" class="viewer-head">
+    <div class="tabs" id="viewer-tabs"></div>
+    <span id="viewer-meta" class="muted"></span>
+    <button class="btn ghost" value="close">Close</button>
+  </form>
+  <textarea id="viewer-text" spellcheck="false" readonly></textarea>
+  <div class="viewer-foot">
+    <span id="viewer-note" class="muted"></span>
+    <button id="viewer-save" class="btn hidden">Save</button>
+  </div>
+</dialog>
+
+<dialog id="pipeline">
+  <form method="dialog">
+    <h3>Full pipeline: <span id="pipe-guide"></span></h3>
+    <p class="muted">Pulls the module from Canvas if there's no source yet, writes, checks, grades, and fills the Word copy.</p>
+    <label><input type="checkbox" name="cookie" checked> Fix the Canvas sign-in if needed</label>
+    <label><input type="checkbox" name="source" checked> Get the course material if missing</label>
+    <label><input type="checkbox" name="refresh_source"> Re-download the course material from Canvas</label>
+    <label><input type="checkbox" name="write" checked> Write + check + grade</label>
+    <label><input type="checkbox" name="doc"> Also export to Google Docs (Cline)</label>
+    <div class="viewer-foot">
+      <button class="btn ghost" value="cancel">Cancel</button>
+      <button class="btn" value="run" id="pipe-run">Start</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

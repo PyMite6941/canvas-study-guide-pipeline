@@ -1,0 +1,24 @@
+{
+  "canvas_base_url": "https://yourschool.instructure.com",
+  "courses": {
+    "history1": {
+      "id": 12345,
+      "match": [
+        "HIST101"
+      ]
+    },
+    "biology": 67890
+  },
+  "doc_title_prefix": "Study Guide - ",
+  "watch_downloads": true,
+  "_help": {
+    "courses": "short name -> Canvas course id, or {id, match:[text in your downloaded file names]}",
+    "watch_downloads": "pick up study guides from Downloads automatically (every 5 minutes)",
+    "downloads_dir": "optional: a different folder to watch",
+    "output_dir": "optional: where filled .docx copies go (default Downloads/Completed Study Guides)",
+    "reading_sites": "optional: public sites whose readings (linked from your course pages) should be included, e.g. [\"openstax.org\"]",
+    "generate_missing_guides": "when a module has no study guide in Canvas, write questions from its material (marked as generated)"
+  },
+  "reading_sites": [],
+  "generate_missing_guides": true
+}

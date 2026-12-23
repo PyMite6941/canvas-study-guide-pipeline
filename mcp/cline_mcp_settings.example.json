@@ -1,0 +1,44 @@
+{
+  "mcpServers": {
+    "omniroute": {
+      "transport": {
+        "type": "stdio",
+        "command": "cmd",
+        "args": ["/c", "omniroute", "--mcp"],
+        "env": { "OMNIROUTE_BASE_URL": "http://127.0.0.1:20128", "OMNIROUTE_API_KEY": "sk-your-omniroute-key" }
+      },
+      "disabled": false,
+      "timeout": 90
+    },
+    "canvas": {
+      "transport": {
+        "type": "stdio",
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "__REPO__\\run-canvas-mcp.ps1"],
+        "env": { "CANVAS_BASE_URL": "https://yourschool.instructure.com/", "CANVAS_COOKIE": "canvas_session=filled-in-by-refresh_cookie_pw.py" }
+      },
+      "disabled": false,
+      "timeout": 90
+    },
+    "playwright": {
+      "transport": {
+        "type": "stdio",
+        "command": "cmd",
+        "args": ["/c", "playwright-mcp", "--extension", "--background", "--profile-dir-name=Default", "--caps=storage"],
+        "env": { "PLAYWRIGHT_MCP_EXTENSION_TOKEN": "token-from-the-playwright-chrome-extension" }
+      },
+      "disabled": false,
+      "timeout": 90
+    },
+    "gdrive": {
+      "transport": {
+        "type": "stdio",
+        "command": "cmd",
+        "args": ["/c", "google-docs-mcp"],
+        "env": { "GOOGLE_CLIENT_ID": "your-oauth-client-id.apps.googleusercontent.com", "GOOGLE_CLIENT_SECRET": "your-oauth-client-secret" }
+      },
+      "disabled": false,
+      "timeout": 90
+    }
+  }
+}

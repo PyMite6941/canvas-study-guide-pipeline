@@ -1,0 +1,74 @@
+# Tailnet-only front door for the Canvas Study Helper dashboard.
+# start.ps1 fills TS_HOST / TS_IP4 / TS_IP6 from `tailscale status` and passes
+# STUDY_DASH_SECRET from dashboard/.proxy-secret. Do not hard-code them here.
+{
+	# no admin API: nothing local can reconfigure the proxy; stop.ps1 ends the process
+	admin off
+	# never touch :80, and never try a public ACME CA - certs come from tailscaled
+	auto_https disable_redirects
+	log {
+		output file ../logs/dashboard/caddy.log {
+			roll_size 5MiB
+			roll_keep 3
+		}
+		level WARN
+	}
+}
+
+https://{$TS_HOST}:8443 {
+	# Listen ONLY on this machine's Tailscale addresses: unreachable from the LAN or
+	# internet. Not Funnel; 8443 is not in this node's serve/funnel config.
+	bind {$TS_IP4} {$TS_IP6}
+
+	tls {
+		get_certificate tailscale
+	}
+
+	log {
+		output file ../logs/dashboard/caddy-access.log {
+			roll_size 5MiB
+			roll_keep 5
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	encode zstd gzip
+
+	reverse_proxy 127.0.0.1:8787 {
+		# set (overwrite) so a client cannot spoof either header
+		header_up X-Ts-Client-Ip {remote_host}
+		header_up X-Dashboard-Proxy-Secret {env.STUDY_DASH_SECRET}
+	}
+}
+
+# OmniRoute's own web UI (combos, providers, usage) - tailnet-only, same identity
+# check as the dashboard, then OmniRoute's own login. Lets you manage it without Funnel.
+https://{$TS_HOST}:8444 {
+	bind {$TS_IP4} {$TS_IP6}
+	tls {
+		get_certificate tailscale
+	}
+	log {
+		output file ../logs/dashboard/caddy-omniroute-access.log {
+			roll_size 5MiB
+			roll_keep 3
+		}
+	}
+	header -Server
+
+	forward_auth 127.0.0.1:8787 {
+		uri /api/authz
+		header_up X-Ts-Client-Ip {remote_host}
+		header_up X-Dashboard-Proxy-Secret {env.STUDY_DASH_SECRET}
+	}
+
+	reverse_proxy 127.0.0.1:20128 {
+		# never forward the dashboard's proxy secret or a spoofed identity header upstream
+		header_up -X-Dashboard-Proxy-Secret
+		header_up -X-Ts-Client-Ip
+	}
+}
