@@ -1,5 +1,12 @@
 # Canvas Study Helper - how to run it
 
+**Hard limits (enforced by `.clinerules/hooks/PreToolUse.js`, which blocks and logs anything else and
+ends the session):** in this folder you only download study guides and fill them in through the
+pipeline, which writes in the student's own style. You never open, take, answer or submit quizzes,
+tests, exams or DBQs, never use the Canvas or browser tools, never edit files yourself, and only run
+the commands in the table below. The pipeline also leaves DBQ/HIPP, essay, thesis and test parts of a
+study guide blank (`guard.py`).
+
 This folder is a tool that fills in Canvas course study guides from that course's own material.
 When the user asks you to work on study guides, use these commands (PowerShell, from this folder).
 This is Windows PowerShell 5.1: never use `&&`, use `;`. Pipeline runs take minutes and your commands
@@ -15,8 +22,7 @@ Do not write study-guide answers yourself: the pipeline does that, with an accur
 | Progress / results | `python status.py --wait 20 --poll 1` |
 | See courses / modules | `python canvas_scrape.py courses` / `python canvas_scrape.py modules <course>` |
 | Fix the Canvas sign-in | `python refresh_cookie_pw.py --force` (the user must be signed in to Canvas in Chrome) |
-| Re-grade | `python grade.py <course>-m<N>` |
-| Learn the student's style from their own writing | `python style.py build <files>` |
+| What the style profile says | `python style.py show` |
 
 - Guides live in `guides/<course>-m<N>.md`; course material in `sources/`; results in `out/`;
   filled Word copies in the user's `Downloads\Completed Study Guides`.

@@ -198,6 +198,14 @@ function Process-OneGuide {
     Write-RunLog "=== $($g.Name)  [source: $srcName] ==="
 
     $guideText = Read-T $g.FullName
+    # Never answered: tests, quizzes, exams, DBQ/HIPP, essay and thesis prompts (guard.py). Those parts
+    # are removed before the writer sees the guide, so they stay blank in the filled copy.
+    $guardErr = Join-Path $OutAbs "$stem-guard.txt"
+    $guarded = & python (Join-Path $Dir "guard.py") strip $g.FullName 2>$guardErr | Out-String
+    if (-not $guarded.Trim()) { throw "guard.py failed for $stem - not writing anything" }
+    $guideText = $guarded
+    if ((Test-Path $guardErr) -and (Get-Item $guardErr).Length -gt 0) { Get-Content $guardErr | ForEach-Object { Write-RunLog "  $_" } }
+    Remove-Item $guardErr -ErrorAction SilentlyContinue
     $verdict = "ERROR"
     $draft = ""
     $truncated = $false

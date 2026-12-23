@@ -140,21 +140,20 @@
   <section class="card">
     <div class="card-head">
       <h2>Run a Cline task</h2>
-      <span class="muted">Runs in this project folder with your MCP servers. A no-fabrication rule is prepended to every prompt.</span>
+      <span class="muted">Runs in this project folder. A guard lets Cline run only the study-guide pipeline: no quizzes, tests, DBQs, Canvas or browser tools.</span>
     </div>
     <div class="form-row">
       <label for="cline-preset">Quick task</label>
       <select id="cline-preset">
         <option value="">Write your own…</option>
-        <option value="Run .\run-pipeline.ps1 -Inbox in this folder and report the summary it prints (guides, verdicts, grades, filled copies).">Process new study guides from Downloads</option>
-        <option value="Read every out/*-status.json and out/*-grade.json in this folder and give me a table: guide, verdict, grade, number of 'Not covered' answers, and the top issue. Do not change any files.">Status of all my guides</option>
-        <option value="Use the canvas MCP tools to list my active courses, then for each course list its modules in order. Do not open quizzes. Do not change anything.">List my courses and modules</option>
-        <option value="Check each MCP server I have configured (omniroute, canvas, playwright, gdrive) with one harmless read-only call each, and report which work and which fail, with the error. Do not change anything.">Check every MCP connection</option>
+        <option value="Run .\pipeline-bg.ps1 -Inbox in this folder, then python status.py --wait 20 --poll 1 and each next command it prints until it says idle. Report the summary (guides, verdicts, grades, filled copies).">Process new study guides from Downloads</option>
+        <option value="Run python status.py in this folder and give me a table: guide, verdict, grade, number of 'Not covered' answers, filled copy. Do not change any files.">Status of all my guides</option>
+        <option value="Run python canvas_scrape.py courses in this folder, then python canvas_scrape.py modules for each course short name in pipeline.config.json, and list the modules in order.">List my courses and modules</option>
         <option value="Run python canvas_scrape.py courses in this folder, compare the result with the courses in pipeline.config.json, and tell me which of my Canvas classes are not set up yet. Do not change files.">Which classes aren't set up yet?</option>
       </select>
     </div>
     <textarea id="cline-prompt" rows="3" maxlength="6000"
-      placeholder="e.g. Use the canvas MCP to list the modules in my first course and save the list to modules_list.txt"></textarea>
+      placeholder="e.g. Run .\pipeline-bg.ps1 -Guide apush1-m3 and tell me the result. (Cline here can only run the study-guide pipeline.)"></textarea>
     <div class="viewer-foot">
       <label class="check"><input type="checkbox" id="cline-plan"> Plan only (no changes)</label>
       <button id="cline-run" class="btn">Run with Cline</button>

@@ -89,6 +89,9 @@ def profile(answers: list[str]) -> dict:
 
 # ------------------------------------------------------------------ drafts ---
 def parse_guide(text: str) -> list[str]:
+    """The guide's questions, without test/quiz/DBQ/essay parts (guard.py: those are never answered)."""
+    import guard
+    text, _ = guard.strip(text)
     return [l.strip() for l in text.splitlines() if l.strip().endswith("?")]
 
 

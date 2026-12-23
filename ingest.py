@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+
+import guard
 import shutil
 import sys
 import time
@@ -114,6 +116,8 @@ def guide_markdown(path: Path, title: str) -> tuple[str, int, int]:
 
 def import_file(path: Path, stem: str, course: str, mod: str) -> dict:
     """Register a study guide file (e.g. downloaded from Canvas by canvas_scrape) as guides/<stem>.md."""
+    if guard.SECTION.search(path.stem):
+        raise SystemExit(f"{path.name} looks like a test, quiz, exam or DBQ - this tool only fills in study guides")
     ORIG.mkdir(parents=True, exist_ok=True)
     dest = ORIG / path.name
     if dest.resolve() != path.resolve():
@@ -139,7 +143,8 @@ def run(dry: bool = False) -> dict:
     cs, codes = courses(), None
     idx = load_index()
     res = {"downloads": str(dl), "new": [], "existing": [], "left_alone": [], "unknown": []}
-    files = sorted((p for p in dl.iterdir() if p.is_file() and p.suffix.lower() in EXTS and GUIDE_NAME.search(p.stem)),
+    files = sorted((p for p in dl.iterdir() if p.is_file() and p.suffix.lower() in EXTS and GUIDE_NAME.search(p.stem)
+                    and not guard.SECTION.search(p.stem)),  # never tests, quizzes, exams or DBQs
                    key=lambda p: p.stat().st_mtime, reverse=True) if dl.exists() else []
     seen: set[str] = set()
     for p in files:

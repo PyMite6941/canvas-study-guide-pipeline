@@ -22,6 +22,8 @@ import io
 import json
 import os
 import re
+
+import guard
 import sys
 import urllib.error
 import urllib.parse
@@ -272,7 +274,7 @@ def pull(cid: str, module: str, out: Path, guide_dir: Path | None) -> int:
                 seen_files.add(str(it["content_id"]))
                 f = get(f"/api/v1/courses/{cid}/files/{it['content_id']}")
                 name = f.get("display_name") or f.get("filename", "")
-                if GUIDE_NAME.search(name) or GUIDE_NAME.search(title):
+                if (GUIDE_NAME.search(name) or GUIDE_NAME.search(title)) and not guard.SECTION.search(name + ' ' + title):
                     if guide_dir:
                         guide_dir.mkdir(parents=True, exist_ok=True)
                         (guide_dir / name).write_bytes(get(f["url"], raw=True))
@@ -296,7 +298,7 @@ def pull(cid: str, module: str, out: Path, guide_dir: Path | None) -> int:
         try:
             f = get(f"/api/v1/courses/{cid}/files/{fid}")
             name = f.get("display_name") or f.get("filename", "")
-            if GUIDE_NAME.search(name):
+            if GUIDE_NAME.search(name) and not guard.SECTION.search(name):
                 if guide_dir:
                     guide_dir.mkdir(parents=True, exist_ok=True)
                     (guide_dir / name).write_bytes(get(f["url"], raw=True))
@@ -313,7 +315,7 @@ def pull(cid: str, module: str, out: Path, guide_dir: Path | None) -> int:
             print(f"  could not read linked file {fid}: {e}", file=sys.stderr)
     for url, name in dict.fromkeys(content_links):
         try:
-            if GUIDE_NAME.search(name):
+            if GUIDE_NAME.search(name) and not guard.SECTION.search(name):
                 if guide_dir:
                     guide_dir.mkdir(parents=True, exist_ok=True)
                     (guide_dir / name).write_bytes(get(url, raw=True))

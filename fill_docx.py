@@ -36,6 +36,7 @@ def filled_name(original_stem: str) -> str:
 
 def fill(stem: str, out: Path | None = None) -> Path:
     import docx
+    import guard
     from docx.oxml import OxmlElement
     from docx.text.paragraph import Paragraph
 
@@ -67,6 +68,8 @@ def fill(stem: str, out: Path | None = None) -> Path:
     for p in list(para_targets()):
         key = grade.norm(p.text)
         if not key or key in done or key not in by_norm:
+            continue
+        if guard.is_forbidden(p.text):  # never write into a test/quiz/DBQ/essay prompt
             continue
         done.add(key)
         new_p = OxmlElement("w:p")
