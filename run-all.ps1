@@ -121,6 +121,13 @@ function Chat($model, $system, $user, [int]$max = 4096, $guideTag = "run") {
             $last = $_.Exception.Message
             try { $r = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream()); $t=$r.ReadToEnd(); if ($t) { $last=$t } } catch {}
             Write-RunLog "    retry $i/3: $($last.Substring(0,[Math]::Min(140,$last.Length)))" -ForegroundColor Yellow
+            if ($last -match "truncated|finish_reason: length|token limit") {
+                # the model ran out of room while reasoning: give the next try more tokens
+                $max = [Math]::Min(32768, [int]($max * 1.6))
+                $obj.max_tokens = $max
+                $bytes = [Text.Encoding]::UTF8.GetBytes(($obj | ConvertTo-Json -Depth 6 -Compress))
+                Write-RunLog "    next try with max $max tokens"
+            }
             if ($i -lt 3) { Start-Sleep -Seconds 15 }
         }
     }
