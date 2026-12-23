@@ -109,6 +109,12 @@ def fill_tables(d, draft: str) -> int:
             if not best or score < max(1, len(labels) // 2):
                 continue
         by_label = {grade.norm(r[0]): r for r in best if r and r[0]}
+        # rows of one chart that the writer split up (blank lines between rows) are separate draft
+        # tables: take this chart's missing labels from the other draft rows too
+        for dt in dts:
+            for r in dt:
+                if r and r[0] and grade.norm(r[0]) in labels and grade.norm(r[0]) not in by_label:
+                    by_label[grade.norm(r[0])] = r
         def has_answer(src: list[str]) -> bool:  # a cell that is just another row's label is no answer
             return any(c and grade.norm(c) not in labels for c in src[1:])
         usable = sum(1 for r in rows if r and grade.norm(r[0]) in by_label and has_answer(by_label[grade.norm(r[0])]))
