@@ -94,7 +94,7 @@ def main(argv: list[str]) -> int:
     source = (ROOT / "sources" / f"{stem}.md").read_text(encoding="utf-8-sig", errors="replace")
     picks, ps = passages_for([g["ask"] for g in gaps], source)
     style = (ROOT / "style_rules.txt").read_text(encoding="utf-8-sig") if (ROOT / "style_rules.txt").exists() else ""
-    def ask(batch: list[int]) -> dict:
+    def ask(batch: list[int], think: bool = True) -> dict:
         items = []
         for k in batch:
             text = "\n\n".join(ps[i][1] for i in picks[k - 1]) or "(no passage found)"
@@ -105,6 +105,8 @@ def main(argv: list[str]) -> int:
                   + (f"\nWrite in this student's style:\n{style}\n" if style else "")
                   + "\nReturn only JSON: {\"" + str(batch[0]) + "\": \"answer\", ...}\n\n" + "\n\n".join(items))
         body = {"model": "zdr-writer", "max_tokens": 8192, "temperature": 0.1, "messages": [{"role": "user", "content": prompt}]}
+        if not think:  # the retry skips the model's thinking step, which is what usually runs out of room
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         req = urllib.request.Request(OMNI, data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "Authorization": f"Bearer {omni_key()}"})
         with urllib.request.urlopen(req, timeout=600) as r:
@@ -119,7 +121,7 @@ def main(argv: list[str]) -> int:
         batch = ids[start:start + 5]
         for attempt in range(2):
             try:
-                answers.update(ask(batch)); break
+                answers.update(ask(batch, think=attempt == 0)); break
             except Exception as e:
                 err = e
         else:
