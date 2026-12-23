@@ -225,6 +225,16 @@ def reading_links(body: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def file_content_links(cid: str, body: str) -> list[tuple[str, str]]:
+    """Old-style /file_contents/course files/<folder>/<name> links: (url, file name).
+    Students cannot list folders, so these are downloaded straight from the Canvas host."""
+    out = []
+    for path in re.findall(rf'/courses/{cid}/file_contents/([^"?#<>]+)', body or ""):
+        path = html.unescape(path)
+        out.append((f"{base_url()}/courses/{cid}/file_contents/{path}", urllib.parse.unquote(path).rsplit("/", 1)[-1]))
+    return list(dict.fromkeys(out))
+
+
 def linked_file_ids(cid: str, body: str) -> list[str]:
     return list(dict.fromkeys(re.findall(rf"/courses/{cid}/files/(\d+)", body or "")))
 
@@ -236,6 +246,7 @@ def pull(cid: str, module: str, out: Path, guide_dir: Path | None) -> int:
     stats = {"pages": 0, "files": 0, "assignments": 0, "skipped": 0, "linked": 0}
     linked: list[str] = []
     readings: list[str] = []
+    content_links: list[tuple[str, str]] = []
     seen_files: set[str] = set()
     for it in items:
         kind, title = it.get("type"), it.get("title", "")
@@ -245,11 +256,13 @@ def pull(cid: str, module: str, out: Path, guide_dir: Path | None) -> int:
             elif kind == "Page":
                 pg = get(f"/api/v1/courses/{cid}/pages/{it['page_url']}")
                 linked += linked_file_ids(cid, pg.get("body", ""))
+                content_links += file_content_links(cid, pg.get("body", ""))
                 readings += reading_links(pg.get("body", ""))
                 parts.append(f"\n## {title}\n\n{html_text(pg.get('body', ''))}\n"); stats["pages"] += 1
             elif kind == "Assignment":
                 a = get(f"/api/v1/courses/{cid}/assignments/{it['content_id']}")
                 linked += linked_file_ids(cid, a.get("description", ""))
+                content_links += file_content_links(cid, a.get("description", ""))
                 if a.get("description"):
                     parts.append(f"\n## {title}\n\n{html_text(a['description'])}\n"); stats["assignments"] += 1
             elif kind == "Discussion":
@@ -298,6 +311,26 @@ def pull(cid: str, module: str, out: Path, guide_dir: Path | None) -> int:
             raise
         except Exception as e:
             print(f"  could not read linked file {fid}: {e}", file=sys.stderr)
+    for url, name in dict.fromkeys(content_links):
+        try:
+            if GUIDE_NAME.search(name):
+                if guide_dir:
+                    guide_dir.mkdir(parents=True, exist_ok=True)
+                    (guide_dir / name).write_bytes(get(url, raw=True))
+                    print(f"  study guide file -> {guide_dir / name}")
+                continue
+            if name.lower().rsplit(".", 1)[-1] not in READABLE:
+                continue
+            data = get(url, raw=True)
+            if len(data) > MAX_LINKED_BYTES:
+                continue
+            t = file_text(name, data)
+            if t.strip():
+                parts.append(f"\n## Linked file: {name}\n\n{t.strip()}\n"); stats["linked"] += 1
+        except SystemExit:
+            raise
+        except Exception as e:
+            print(f"  could not read linked file {name}: {e}", file=sys.stderr)
     # public readings the course links to, only from sites listed in "reading_sites"
     for url in dict.fromkeys(readings):
         try:
