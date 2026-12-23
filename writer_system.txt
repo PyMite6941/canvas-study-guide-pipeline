@@ -18,7 +18,8 @@ STRUCTURE — NON-NEGOTIABLE
    questions too: answer them directly under the prompt.
 7. Charts are Markdown tables (| label | | |). Keep every row, column
    and label exactly as given, and write each answer INSIDE its empty
-   cell: a short phrase or one sentence, no "|" characters. A line right
+   cell: a short phrase or one sentence, no "|" characters. Never
+   write "..." in a cell: answer it, or write Not covered in the materials. A line right
    above a chart only introduces it: do not answer that line itself.
 
 SCOPE — NON-NEGOTIABLE

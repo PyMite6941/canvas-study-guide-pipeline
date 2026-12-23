@@ -300,10 +300,14 @@ function Process-OneGuide {
                 $aj = $audit | ConvertFrom-Json
                 $fb = (@($aj.unsupported_claims) + @($aj.missing_questions) + @($aj.wording_changes) + @($aj.ai_phrasing_flags) | Where-Object { $_ }) -join "; "
             } catch {}
-            $writerUser2 = $writerUser + "`n`nThe previous draft failed audit. Fix these issues and nothing else:`n$fb"
+            $writerUser2 = $writerUser + "`n`nThe previous draft failed audit. Fix these issues and nothing else:`n$fb`n`nOutput the COMPLETE guide again: every heading, question, chart row and answer, not only the parts you changed. Never write '...' in place of an answer."
             $resp2 = Chat "zdr-writer" $writerSys $writerUser2 $tok $guideTag
             $draft2 = To-Ascii (Strip-F ($resp2.choices[0].message.content))
-            if ([string]$resp2.choices[0].finish_reason -ne "length" -and $draft2) {
+            # a retry that came back partial (only the fixed part, or "..." cells) never replaces a full draft
+            $hd = { param($t) @(([string]$t -split "`n") | Where-Object { $_ -match "^##? " }).Count }
+            $partial = $draft2 -and ((& $hd $draft2) -lt (& $hd $draft) -or $draft2.Length -lt 0.6 * $draft.Length -or $draft2 -match "\|\s*\.\.\.\s*\|")
+            if ($partial) { Write-RunLog "  retry draft is incomplete ($($draft2.Length) chars vs $($draft.Length)) - keeping the first draft" }
+            if ([string]$resp2.choices[0].finish_reason -ne "length" -and $draft2 -and -not $partial) {
                 if ($draft2 -match "Not covered in the materials") {
                     $gf2 = Invoke-GapFill $stem $draft2
                     $draft2 = $gf2.draft

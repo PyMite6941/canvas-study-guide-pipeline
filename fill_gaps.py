@@ -39,7 +39,7 @@ def find_gaps(lines: list[str]) -> list[dict]:
     for i, l in enumerate(lines):
         if l.startswith("## "):
             heading = l[3:].strip()
-        if GAP not in l:
+        if GAP not in l and not re.search(r"\|\s*\.{3}\s*(?=\|)", l):
             continue
         if is_row(l):
             j = i
@@ -49,7 +49,7 @@ def find_gaps(lines: list[str]) -> list[dict]:
             intro = next((lines[k].strip() for k in range(j - 1, -1, -1) if lines[k].strip() and not lines[k].startswith("#")), "")
             row = cells(l)
             for c, val in enumerate(row):
-                if GAP in val:
+                if GAP in val or val.strip() == "...":
                     col = header[c] if c < len(header) else ""
                     label = row[0] if c > 0 else ""
                     gaps.append({"line": i, "cell": c, "ask": f"{intro} [{heading}] {col}: {label}".strip()})
@@ -131,7 +131,7 @@ def main(argv: list[str]) -> int:
     filled, used = 0, set()
     for k, (g, idx) in enumerate(zip(gaps, picks), 1):
         a = re.sub(r"\s+", " ", answers.get(str(k), "")).strip()
-        if not a or GAP.lower() in a.lower():
+        if not a or GAP.lower() in a.lower() or a.strip(" .") == "":
             continue
         if g["cell"] is None:
             lines[g["line"]] = a
