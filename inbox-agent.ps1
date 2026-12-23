@@ -1,7 +1,7 @@
 ﻿# inbox-agent.ps1 - let Cline handle new study guides from Downloads.
 # Started by the watchdog (every 5 min, when "watch_downloads" is on) or the dashboard.
-# Cline starts the pipeline, reviews each finished run, retries a failed guide once, fixes the Canvas
-# sign-in if it expired, and writes a short report; this script waits for the runs in between. Without Cline it runs the pipeline directly.
+# The script starts the pipeline; Cline reviews each finished run and decides: retry a failed guide
+# (once), fix the Canvas sign-in, or report. The script checks each decision and runs it. Without Cline it runs the pipeline directly.
 #   .\inbox-agent.ps1            process what's new in Downloads
 #   .\inbox-agent.ps1 -Script    skip Cline, just run the pipeline
 [CmdletBinding()]
@@ -34,12 +34,13 @@ try {
         return
     }
 
-    # Cline makes the decisions; this script does the waiting. Cline stops a session after 5 identical
-    # commands in a row and its commands time out after 30 s, so Cline never polls a long run: each
-    # session either starts one pipeline run and exits, or writes the final report. After a run
-    # finishes, Cline is called back with the results.
-    $rules = "RULES FOR THIS TASK: You only download study guides and fill them in through the pipeline. Never open, take, answer or submit quizzes, tests, exams or DBQs, never use Canvas or browser tools, never edit files: a guard blocks anything but the pipeline commands and ends your session. Use only real tool calls and real command output. Never simulate, guess, or invent results. Do not write study-guide answers yourself - the pipeline writes them and checks them. Never open quizzes or tests and never submit anything to Canvas. Never print or copy the Canvas login cookie. This is Windows PowerShell 5.1: never use && (use ; instead). Use the run_commands tool for commands."
-    $noWait = "Do not wait for the pipeline and do not poll status.py: it runs in the background, I wait for it and then send you the results. Right after starting it, end your session by calling the submit_and_exit tool with the summary STARTED. Never answer in plain text without calling submit_and_exit."
+    # Cline makes the decisions; this script carries them out. Cline reviews each finished run and
+    # answers with one decision through submit_and_exit: RETRY <guide>, LOGIN, or REPORT: ...
+    # The script checks the decision against the rules (only failed guides from this session, each
+    # once) and runs the matching pipeline command itself, so a mistyped command can never cost a
+    # round, and Cline never needs to poll (it stops after 5 identical commands, 30 s per command).
+    # The guard hook (.clinerules/hooks/PreToolUse.js) still blocks anything else Cline tries.
+    $rules = "RULES FOR THIS TASK: You manage a tool that only downloads study guides and fills them in through its pipeline, in the student's own writing style. Never open, take, answer or submit quizzes, tests, exams or DBQs, never use Canvas or browser tools, never edit files: a guard blocks anything but the pipeline's own commands and ends your session. Use only real command output. Never simulate, guess, or invent results. Do not write study-guide answers yourself. Never print or copy the Canvas login cookie."
     function Invoke-ClineAgent($text) {
         $text = $text.Replace('"', "'")  # Windows PowerShell splits native arguments at embedded double quotes
         $before = (Get-Item $log).Length
@@ -56,43 +57,65 @@ try {
         return [bool]($pp -and (Get-Process -Id $pp -ErrorAction SilentlyContinue))
     }
     function Wait-Pipeline {
-        for ($i = 0; $i -lt 720 -and (Test-PipelineRunning); $i++) { Start-Sleep 5 }
+        for ($i = 0; $i -lt 1440 -and (Test-PipelineRunning); $i++) { Start-Sleep 5 }
     }
     function Get-LastRunGuides {
         $lr = Join-Path $root "out\last-run.json"
         if (-not (Test-Path $lr)) { return @() }
         try { return @((Get-Content $lr -Raw | ConvertFrom-Json).guides) } catch { return @() }
     }
-
-    Log "handing the Downloads inbox to Cline"
-    $out = Invoke-ClineAgent ($rules + "`n`nTASK: New study guides may have arrived in my Downloads folder. Work in the folder $root.`n" +
-        "Run: .\pipeline-bg.ps1 -Inbox`n" + $noWait)
-    if (-not (Test-PipelineRunning) -and $out -notmatch "Started the pipeline|already in progress") {
-        Log "Cline did not start the run - starting it for Cline"
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "pipeline-bg.ps1") -Inbox | ForEach-Object { Log "$_" }
+    function Get-Verdict($g) {
+        $sp = Join-Path $root "out\$g-status.json"
+        if (-not (Test-Path $sp)) { return "MISSING" }
+        try { return [string](Get-Content $sp -Raw | ConvertFrom-Json).verdict } catch { return "UNREADABLE" }
     }
+    function Start-Run([string[]]$runArgs) {
+        Log ("starting: pipeline-bg.ps1 " + ($runArgs -join " "))
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "pipeline-bg.ps1") @runArgs | ForEach-Object { Log "$_" }
+    }
+
+    Log "new study guides in Downloads - starting the pipeline, Cline reviews each finished run"
+    Start-Run @("-Inbox")
     $seen = New-Object System.Collections.Generic.List[string]
     $retried = New-Object System.Collections.Generic.List[string]
     $cookieTried = $false
     $reported = $false
-    for ($round = 1; $round -le 6 -and -not $reported; $round++) {
+    for ($round = 1; $round -le 10 -and -not $reported; $round++) {
         Wait-Pipeline
         foreach ($g in Get-LastRunGuides) { if ($g -and -not $seen.Contains($g)) { $seen.Add($g) } }
         $st = (& python (Join-Path $root "status.py") 2>&1 | Out-String).Trim()
-        Log "run finished - Cline review round $round"
+        $failed = @($seen | Where-Object { (Get-Verdict $_) -match "^(FAIL|ERROR|TRUNCATED|MISSING)$" -and -not $retried.Contains($_) })
+        $loginBad = $st -match "expired|could not be read|sign in to Canvas"
+        Log ("run finished - Cline review round $round (not passed yet: " + $(if ($failed.Count) { $failed -join ", " } else { "none" }) + ")")
         $done = if ($retried.Count) { ($retried -join ", ") } else { "none" }
         $all = if ($seen.Count) { ($seen -join ", ") } else { "none" }
-        $cookieLine = if ($cookieTried) { "The Canvas sign-in refresh was already tried once: do not try it again, tell me to sign in to Canvas in Chrome." } else { "If it mentions that the Canvas login expired or the course material could not be read, run: python refresh_cookie_pw.py --force . If that works, run .\pipeline-bg.ps1 -Inbox and reply STARTED. If it fails, put in your report that I must sign in to Canvas in Chrome." }
         $out = Invoke-ClineAgent ($rules + "`n`nTASK: Work in the folder $root. A study-guide pipeline run has finished. This is what python status.py printed just now:`n----`n$st`n----`n" +
-            "Guides handled in this session so far: $all. Guides already retried (never retry these again): $done.`n" +
-            "Decide what to do, in this order:`n" +
-            "1. $cookieLine`n" +
-            "2. Otherwise, if a guide listed under 'guides in the last run' has verdict FAIL, ERROR or TRUNCATED and was not retried yet, run .\pipeline-bg.ps1 -Guide <that guide> -Redo for ONE such guide, then reply STARTED. Never touch any other guide.`n" +
-            "3. Otherwise you are done: if a file was 'not recognised', say which file and that its course needs a 'match' in pipeline.config.json. Then end your session by calling the submit_and_exit tool with a short report that starts with the word REPORT: with one line per guide handled in this session (verdict, grade, gaps, filled copy path), plus anything I must do myself.`n" +
-            "You may run python status.py once if you need to check something. " + $noWait)
-        if ($out -match "refresh_cookie_pw") { $cookieTried = $true }
-        foreach ($m in [regex]::Matches($out, "pipeline-bg\.ps1 -Guide (\S+) -Redo")) { $g = $m.Groups[1].Value; if (-not $retried.Contains($g)) { $retried.Add($g) } }
-        $reported = ($out -match "REPORT:") -and -not (Test-PipelineRunning)
+            "Guides handled in this session: $all. Already retried (never again): $done.`n" +
+            "Decide ONE next step and end your session by calling the submit_and_exit tool with a summary that starts with exactly one of these words:`n" +
+            "LOGIN - if the output says the Canvas login expired or the course material could not be read" + $(if ($cookieTried) { " (already tried once: do not choose LOGIN again, say in your REPORT that I must sign in to Canvas in Chrome)" } else { "" }) + ".`n" +
+            "RETRY <guide> - for ONE guide handled in this session whose verdict is FAIL, ERROR or TRUNCATED and that was not retried yet, for example: RETRY apush1-m3`n" +
+            "REPORT: - when nothing is left to retry. One line per guide handled in this session (verdict, grade, gaps, filled copy path), any file that was 'not recognised' (its course needs a 'match' in pipeline.config.json), and anything I must do myself.`n" +
+            "I run the commands for you; do not run pipeline commands yourself. You may run python status.py once if you need to check something.")
+        # Cline's last decision word in its output; checked against the rules before anything runs
+        $dec = [regex]::Matches($out, "\b(RETRY\s+[A-Za-z0-9_]+-m\d+|LOGIN|REPORT:)")
+        $choice = if ($dec.Count) { $dec[$dec.Count - 1].Value } else { "" }
+        Log "Cline decided: $(if ($choice) { $choice } else { '(nothing)' })"
+        if ($choice -eq "LOGIN" -and -not $cookieTried -and $loginBad) {
+            $cookieTried = $true
+            $r = & { $ErrorActionPreference = "Continue"; & python (Join-Path $root "refresh_cookie_pw.py") --force 2>&1 } | Out-String
+            Log ("sign-in refresh: " + $r.Trim())
+            if ($LASTEXITCODE -eq 0) { Start-Run @("-Inbox") }
+            continue
+        }
+        if ($choice -match "^RETRY\s+(\S+)$") {
+            $g = $Matches[1]
+            if ($failed -contains $g) { $retried.Add($g); Start-Run @("-Guide", $g, "-Redo"); continue }
+            Log "  $g is not a failed guide from this session that can still be retried - ignored"
+        }
+        if ($choice -eq "REPORT:" -and -not $failed.Count) { $reported = $true; continue }
+        # no usable decision: keep the promise anyway (each failed guide retried once), then report
+        if ($failed.Count) { $g = $failed[0]; Log "  retrying $g once (rule: each failed guide gets one retry)"; $retried.Add($g); Start-Run @("-Guide", $g, "-Redo"); continue }
+        $reported = $true   # nothing left to retry: finish (the report falls back to the status output)
     }
     Wait-Pipeline
     $report = Join-Path $root "out\last-agent-report.txt"
