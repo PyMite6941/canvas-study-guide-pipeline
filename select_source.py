@@ -3,9 +3,10 @@
   python select_source.py <stem> [--max 40000]   -> prints the selected text (stdout)
 
 Image credits, references and navigation lines are dropped. The rest (lesson pages and linked
-files such as textbook chapters and transcripts) is split into passages; the passages that share
-the most distinctive words with the guide's questions are kept, lesson pages preferred, in their
-original order, until the budget is used. Nothing is reworded: every kept passage is original text.
+files such as textbook chapters and transcripts) is split into passages; each question first gets
+its own best-matching passages (so one narrow question is not crowded out), then the passages that
+share the most distinctive words with the whole guide fill the rest, lesson pages preferred, kept in
+their original order. Nothing is reworded: every kept passage is original text.
 """
 from __future__ import annotations
 
@@ -58,26 +59,53 @@ def passages_of(source: str) -> list[list]:
     return out
 
 
+def questions_of(guide: str) -> list[str]:
+    return [l.strip() for l in guide.splitlines() if l.strip().endswith("?")]
+
+
 def select(source: str, guide: str, budget: int) -> str:
     source = clean(source)
     if len(source) <= budget:
         return source
     ps = passages_of(source)
-    qterms = Counter(t for line in guide.splitlines() if line.strip().endswith("?") for t in terms(line))
-    df = Counter(t for p in ps for t in set(terms(p[1])))
+    qs = questions_of(guide)
+    pterms = [Counter(terms(p[1])) for p in ps]
+    df = Counter(t for tf in pterms for t in tf)
     n = max(1, len(ps))
+    idf = {t: math.log(1 + n / (1 + c)) for t, c in df.items()}
 
-    def score(p) -> float:
-        tf = Counter(terms(p[1]))
-        rel = sum(math.log(1 + n / (1 + df[t])) * min(3, tf[t]) * qw for t, qw in qterms.items() if t in tf)
-        return rel / math.sqrt(1 + len(p[1]) / 400) * (1.6 if p[2] else 1.0)
+    def score(i: int, qterms: Counter) -> float:
+        tf = pterms[i]
+        rel = sum(idf[t] * min(3, tf[t]) * qw for t, qw in qterms.items() if t in tf)
+        return rel / math.sqrt(1 + len(ps[i][1]) / 400) * (1.6 if ps[i][2] else 1.0)
 
-    ranked = sorted(range(len(ps)), key=lambda i: -score(ps[i]))
     keep, used = set(), 0
-    for i in ranked:
-        if score(ps[i]) <= 0 or used + len(ps[i][1]) > budget:
-            continue
+
+    def take(i: int) -> bool:
+        nonlocal used
+        if i in keep:
+            return True
+        if used + len(ps[i][1]) > budget:
+            return False
         keep.add(i); used += len(ps[i][1]) + 2
+        return True
+
+    # 1. coverage: every question gets its own best passages first (round-robin, best match first),
+    #    so a question about one court case is not crowded out by broad lesson pages
+    per_q = []
+    for q in qs:
+        qt = Counter(terms(q))
+        ranked = sorted((i for i in range(len(ps)) if score(i, qt) > 0), key=lambda i: -score(i, qt))
+        per_q.append(ranked[:3])
+    for rank in range(3):
+        for r in per_q:
+            if rank < len(r) and used < budget * (0.45 + 0.15 * rank):
+                take(r[rank])
+    # 2. fill what is left by relevance to the guide as a whole
+    allq = Counter(t for q in qs for t in terms(q))
+    for i in sorted(range(len(ps)), key=lambda i: -score(i, allq)):
+        if score(i, allq) > 0:
+            take(i)
     out, last = [], None
     for i in sorted(keep):
         if ps[i][0] != last:

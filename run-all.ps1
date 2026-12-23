@@ -149,6 +149,20 @@ if ($Guide) {
     if ($guides.Count -eq 0) { throw "No .md files in $guideFolder" }
 }
 
+# Second look at "Not covered in the materials" answers: each one gets its own best passages from the
+# FULL material (the writer only saw a 20000-char selection). Returns the new draft + passages used.
+function Invoke-GapFill($stem, [string]$draftText) {
+    $in = Join-Path $OutAbs "$stem-gapfill-in.md"; $outF = Join-Path $OutAbs "$stem-gapfill-out.md"; $ex = Join-Path $OutAbs "$stem-gapfill-passages.md"
+    [IO.File]::WriteAllText($in, $draftText, [Text.Encoding]::UTF8)
+    $msg = & python (Join-Path $Dir "fill_gaps.py") $stem $in $outF $ex 2>&1 | Out-String
+    Write-RunLog ("  " + $msg.Trim())
+    $res = @{ draft = $draftText; extra = "" }
+    if ((Test-Path $outF) -and (Get-Item $outF).Length -gt 0) { $res.draft = To-Ascii (Read-T $outF) }
+    if (Test-Path $ex) { $res.extra = Read-T $ex }
+    Remove-Item $in, $outF, $ex -ErrorAction SilentlyContinue
+    return $res
+}
+
 function Process-OneGuide {
     param(
         $g, $writerSys, $auditorSys, $samples, $sourceFolder, $Dir, $OutAbs, $MAXTOKENS, $base, $key, $logDir, $runStamp
@@ -236,6 +250,14 @@ function Process-OneGuide {
         }
         Write-RunLog "  writer draft ($($draft.Length) chars)"
         [IO.File]::WriteAllText((Join-Path $histDir "$stem-$runStamp-draft.md"), $draft, [Text.Encoding]::UTF8)
+        if ($draft -match "Not covered in the materials") {
+            $gf = Invoke-GapFill $stem $draft
+            $draft = $gf.draft
+            if ($gf.extra.Trim()) {
+                $source = $source + "`n`n## More passages (second look at unanswered questions)`n`n" + $gf.extra
+                $writerUser = "$styleBlock`n`nSOURCE:`n`n$source`n`nGUIDE SECTION:`n`n$guideText"
+            }
+        }
 
         # --- auditor ---
         $auditorUser = "SOURCE:`n`n$source`n`nORIGINAL_GUIDE:`n`n$guideText`n`nDRAFT:`n`n$draft"
@@ -254,6 +276,11 @@ function Process-OneGuide {
             $resp2 = Chat "zdr-writer" $writerSys $writerUser2 $tok $guideTag
             $draft2 = To-Ascii (Strip-F ($resp2.choices[0].message.content))
             if ([string]$resp2.choices[0].finish_reason -ne "length" -and $draft2) {
+                if ($draft2 -match "Not covered in the materials") {
+                    $gf2 = Invoke-GapFill $stem $draft2
+                    $draft2 = $gf2.draft
+                    if ($gf2.extra.Trim()) { $source = $source + "`n`n" + $gf2.extra }
+                }
                 $ar2 = Chat "zdr-auditor" $auditorSys "SOURCE:`n`n$source`n`nORIGINAL_GUIDE:`n`n$guideText`n`nDRAFT:`n`n$draft2" $AUDITOR_MAXTOKENS $guideTag
                 $audit2 = To-Ascii (Strip-F ($ar2.choices[0].message.content))
                 try { $verdict = [string]($audit2 | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }

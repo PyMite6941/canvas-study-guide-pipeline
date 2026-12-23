@@ -13,6 +13,7 @@
 !/canvas_scrape.py
 !/select_source.py
 !/make_guide.py
+!/fill_gaps.py
 !/requirements.txt
 !/inbox-agent.ps1
 !/pipeline-bg.ps1

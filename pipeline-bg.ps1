@@ -8,9 +8,18 @@ New-Item -ItemType Directory -Force -Path (Join-Path $root "logs") | Out-Null
 $lock = Join-Path $root "out\.pipeline.lock"
 if (Test-Path $lock) {
     $old = [int](Get-Content $lock -ErrorAction SilentlyContinue | Select-Object -First 1)
-    if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) { "A pipeline run is already in progress (pid $old). Poll: python status.py --wait 20 --poll 1"; return }
+    if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) {
+        if ($env:STUDY_AGENT_WAITS) { "A pipeline run is already in progress (pid $old). The agent script waits for it: end your session now with submit_and_exit." }
+        else { "A pipeline run is already in progress (pid $old). Poll: python status.py --wait 20 --poll 1" }
+        return
+    }
 }
 $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "run-pipeline.ps1")) + $args
 $p = Start-Process powershell.exe -ArgumentList $argList -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 "Started the pipeline in the background (pid $($p.Id)) with: $($args -join ' ')"
-"Now run: python status.py --wait 20 --poll 1   (repeat until it says the pipeline is idle)"
+if ($env:STUDY_AGENT_WAITS) {
+    # started by inbox-agent.ps1, which waits for the run and calls Cline back with the results
+    "Do not poll. The agent script waits for this run and sends you the results: end your session now with submit_and_exit (summary STARTED)."
+} else {
+    "Now run: python status.py --wait 20 --poll 1   (repeat until it says the pipeline is idle)"
+}
