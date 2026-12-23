@@ -28,7 +28,15 @@ try {
     if ($cfg.watch_downloads) {
         $env:PYTHONIOENCODING = "utf-8"
         $peek = & python (Join-Path $root "ingest.py") --dry-run --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json
-        $busy = (Test-Path (Join-Path $root "out\.pipeline.lock")) -or (Test-Path (Join-Path $root "out\.agent.lock"))
+        # a lock only counts while its process is alive (a crash or a killed run leaves a stale lock)
+        $busy = $false
+        foreach ($lk in "out\.pipeline.lock", "out\.agent.lock") {
+            $lp = Join-Path $root $lk
+            if (-not (Test-Path $lp)) { continue }
+            $lpid = [int](Get-Content $lp -ErrorAction SilentlyContinue | Select-Object -First 1)
+            if ($lpid -and (Get-Process -Id $lpid -ErrorAction SilentlyContinue)) { $busy = $true }
+            else { Remove-Item -LiteralPath $lp -Force -ErrorAction SilentlyContinue; Log "removed stale $lk (pid $lpid not running)" }
+        }
         if ($peek -and (@($peek.new).Count + @($peek.existing).Count) -gt 0 -and -not $busy) {
             Log ("Downloads: " + ((@($peek.new) + @($peek.existing) | ForEach-Object { $_.file }) -join ", ") + " -> agent")
             Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
