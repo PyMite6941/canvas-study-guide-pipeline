@@ -69,6 +69,11 @@ try {
         if (-not (Test-Path $sp)) { return "MISSING" }
         try { return [string](Get-Content $sp -Raw | ConvertFrom-Json).verdict } catch { return "UNREADABLE" }
     }
+    function Get-Unsupported($g) {  # QC: answers with almost no support in the course material
+        $qp = Join-Path $root "out\$g-qc.json"
+        if (-not (Test-Path $qp)) { return 0 }
+        try { return [int](Get-Content $qp -Raw -Encoding UTF8 | ConvertFrom-Json).unsupported } catch { return 0 }
+    }
     function Start-Run([string[]]$runArgs) {
         Log ("starting: pipeline-bg.ps1 " + ($runArgs -join " "))
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "pipeline-bg.ps1") @runArgs | ForEach-Object { Log "$_" }
@@ -84,7 +89,8 @@ try {
         Wait-Pipeline
         foreach ($g in Get-LastRunGuides) { if ($g -and -not $seen.Contains($g)) { $seen.Add($g) } }
         $st = (& python (Join-Path $root "status.py") 2>&1 | Out-String).Trim()
-        $failed = @($seen | Where-Object { (Get-Verdict $_) -match "^(FAIL|ERROR|TRUNCATED|MISSING)$" -and -not $retried.Contains($_) })
+        # needs another run: a failed verdict, or QC found 2+ answers the course material does not back up
+        $failed = @($seen | Where-Object { ((Get-Verdict $_) -match "^(FAIL|ERROR|TRUNCATED|MISSING)$" -or (Get-Unsupported $_) -ge 2) -and -not $retried.Contains($_) })
         $loginBad = $st -match "expired|could not be read|sign in to Canvas"
         Log ("run finished - Cline review round $round (not passed yet: " + $(if ($failed.Count) { $failed -join ", " } else { "none" }) + ")")
         $done = if ($retried.Count) { ($retried -join ", ") } else { "none" }
@@ -93,8 +99,8 @@ try {
             "Guides handled in this session: $all. Already retried (never again): $done.`n" +
             "Decide ONE next step and end your session by calling the submit_and_exit tool with a summary that starts with exactly one of these words:`n" +
             "LOGIN - if the output says the Canvas login expired or the course material could not be read" + $(if ($cookieTried) { " (already tried once: do not choose LOGIN again, say in your REPORT that I must sign in to Canvas in Chrome)" } else { "" }) + ".`n" +
-            "RETRY <guide> - for ONE guide handled in this session whose verdict is FAIL, ERROR or TRUNCATED and that was not retried yet, for example: RETRY apush1-m3`n" +
-            "REPORT: - when nothing is left to retry. One line per guide handled in this session (verdict, grade, gaps, filled copy path), any file that was 'not recognised' (its course needs a 'match' in pipeline.config.json), and anything I must do myself.`n" +
+            "RETRY <guide> - for ONE guide handled in this session whose verdict is FAIL, ERROR or TRUNCATED, or whose QC line shows 2 or more unsupported answers (answers the course material does not back up), and that was not retried yet, for example: RETRY apush1-m3`n" +
+            "REPORT: - when nothing is left to retry. One line per guide handled in this session (verdict, grade, gaps, filled copy path), any file that was 'not recognised' (its course needs a 'match' in pipeline.config.json), the QC line for each guide (how many answers are backed by the course material), and anything I must do myself.`n" +
             "I run the commands for you; do not run pipeline commands yourself. You may run python status.py once if you need to check something.")
         # Cline's last decision word in its output; checked against the rules before anything runs
         $dec = [regex]::Matches($out, "\b(RETRY\s+[A-Za-z0-9_]+-m\d+|LOGIN|REPORT:)")

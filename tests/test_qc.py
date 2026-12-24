@@ -1,0 +1,42 @@
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import qc  # noqa: E402
+
+
+def setup(tmp_path, monkeypatch, draft):
+    for d in ("guides", "sources", "out"):
+        (tmp_path / d).mkdir()
+    (tmp_path / "guides" / "t-m1.md").write_text(
+        "# t\n\n## Lesson 1\n\nWho wrote the Declaration of Independence?\n\nWhat did the Stamp Act tax?\n", encoding="utf-8")
+    (tmp_path / "sources" / "t-m1.md").write_text(
+        "## Lesson 1\n\nThomas Jefferson drafted the Declaration of Independence in 1776 in Philadelphia.\n\n"
+        "The Stamp Act of 1765 taxed printed paper such as newspapers and legal documents in the colonies.\n",
+        encoding="utf-8")
+    (tmp_path / "out" / "t-m1-draft.md").write_text(draft, encoding="utf-8")
+    monkeypatch.setattr(qc, "ROOT", tmp_path)
+    monkeypatch.setattr(qc, "OUT", tmp_path / "out")
+    import grade
+    monkeypatch.setattr(grade, "ROOT", tmp_path, raising=False)
+
+
+DRAFT = ("# t\n\n## Lesson 1\n\nWho wrote the Declaration of Independence?\n\nThomas Jefferson drafted it in 1776.\n\n"
+         "What did the Stamp Act tax?\n\nNapoleon Bonaparte invaded Moscow with cavalry regiments.\n")
+
+
+def test_qc_flags_answers_the_material_does_not_back(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, DRAFT)
+    rep = qc.check("t-m1")
+    assert rep["answers"] == 2 and rep["supported"] == 1 and rep["unsupported"] == 1
+    assert "Napoleon" in rep["flagged"][0]["answer"]
+
+
+def test_mark_gaps_sends_unsupported_answers_to_second_look(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, DRAFT)
+    out = tmp_path / "marked.md"
+    assert qc.mark_gaps("t-m1", tmp_path / "out" / "t-m1-draft.md", out) == 1
+    text = out.read_text(encoding="utf-8")
+    assert "Napoleon" not in text and "Not covered in the materials" in text and "Jefferson" in text

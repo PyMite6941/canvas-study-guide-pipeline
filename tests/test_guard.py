@@ -77,6 +77,7 @@ def hook(tool, params):
     ("run_commands", {"commands": ".\\pipeline-bg.ps1 -Guide apush1-m3 -Redo"}),
     ("run_commands", {"commands": "python status.py --wait 20 --poll 2"}),
     ("run_commands", {"commands": "python refresh_cookie_pw.py --force"}),
+    ("run_commands", {"commands": "python qc.py apush1-m3"}),
     ("submit_and_exit", {"summary": "REPORT: done"}),
 ])
 def test_hook_allows_pipeline(tool, params):
@@ -92,6 +93,7 @@ def test_hook_allows_pipeline(tool, params):
     ("run_commands", {"commands": "python status.py; del out\\x"}),
     ("run_commands", {"commands": "powershell -Command Get-Content logs\\x.log"}),
     ("run_commands", {"commands": "python status.py | Out-File x"}),
+    ("run_commands", {"commands": "python qc.py --mark-gaps apush1-m3 a.md b.md"}),
 ])
 def test_hook_blocks_everything_else(tool, params):
     assert hook(tool, params)

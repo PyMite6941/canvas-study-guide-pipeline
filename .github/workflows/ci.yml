@@ -12,7 +12,7 @@ jobs:
       - name: grader tests
         run: python -m unittest discover tests -v
       - name: python compiles
-        run: python -m py_compile grade.py style.py ingest.py fill_docx.py canvas_scrape.py select_source.py make_guide.py fill_gaps.py guard.py status.py refresh_cookie_pw.py dashboard/server.py
+        run: python -m py_compile grade.py style.py ingest.py fill_docx.py canvas_scrape.py select_source.py make_guide.py fill_gaps.py guard.py qc.py status.py refresh_cookie_pw.py dashboard/server.py
       - name: PowerShell scripts parse
         shell: pwsh
         run: |

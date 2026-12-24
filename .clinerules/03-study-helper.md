@@ -7,6 +7,12 @@ tests, exams or DBQs, never use the Canvas or browser tools, never edit files yo
 the commands in the table below. The pipeline also leaves DBQ/HIPP, essay, thesis and test parts of a
 study guide blank (`guard.py`).
 
+**Quality check:** every run checks each answer against the module's own material (`qc.py`, no AI
+involved). Answers the material does not back up are re-answered from the best matching passages
+before the auditor sees the draft, and `python status.py` shows a QC line per guide. If a guide
+still shows 2 or more unsupported answers, retry it once (`.\pipeline-bg.ps1 -Guide <guide> -Redo`).
+To see which answers were flagged and the passage that came closest: `python qc.py <guide>`.
+
 This folder is a tool that fills in Canvas course study guides from that course's own material.
 When the user asks you to work on study guides, use these commands (PowerShell, from this folder).
 This is Windows PowerShell 5.1: never use `&&`, use `;`. Pipeline runs take minutes and your commands

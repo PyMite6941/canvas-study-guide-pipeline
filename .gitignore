@@ -15,6 +15,7 @@
 !/make_guide.py
 !/fill_gaps.py
 !/guard.py
+!/qc.py
 !/requirements.txt
 !/inbox-agent.ps1
 !/pipeline-bg.ps1

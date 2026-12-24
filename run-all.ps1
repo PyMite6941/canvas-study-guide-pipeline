@@ -167,6 +167,10 @@ if ($Guide) {
 function Invoke-GapFill($stem, [string]$draftText) {
     $in = Join-Path $OutAbs "$stem-gapfill-in.md"; $outF = Join-Path $OutAbs "$stem-gapfill-out.md"; $ex = Join-Path $OutAbs "$stem-gapfill-passages.md"
     [IO.File]::WriteAllText($in, $draftText, [Text.Encoding]::UTF8)
+    # QC first: answers with almost no support in the material become gaps, so they get the same
+    # second look (re-answered from the passages that best match their question)
+    $qm = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") --mark-gaps $stem $in $in 2>&1 } | Out-String
+    if ($qm -match "second look: [1-9]") { Write-RunLog ("  QC: " + $qm.Trim()) }
     # stderr from a native command is a terminating error under "Stop" in PowerShell 5.1
     $msg = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "fill_gaps.py") $stem $in $outF $ex 2>&1 } | Out-String
     Write-RunLog ("  " + $msg.Trim())
@@ -278,7 +282,7 @@ function Process-OneGuide {
         }
         Write-RunLog "  writer draft ($($draft.Length) chars)"
         [IO.File]::WriteAllText((Join-Path $histDir "$stem-$runStamp-draft.md"), $draft, [Text.Encoding]::UTF8)
-        if ($draft -match "Not covered in the materials") {
+        if ($draft) {
             $gf = Invoke-GapFill $stem $draft
             $draft = $gf.draft
             if ($gf.extra.Trim()) {
@@ -308,7 +312,7 @@ function Process-OneGuide {
             $partial = $draft2 -and ((& $hd $draft2) -lt (& $hd $draft) -or $draft2.Length -lt 0.6 * $draft.Length -or $draft2 -match "\|\s*\.\.\.\s*\|")
             if ($partial) { Write-RunLog "  retry draft is incomplete ($($draft2.Length) chars vs $($draft.Length)) - keeping the first draft" }
             if ([string]$resp2.choices[0].finish_reason -ne "length" -and $draft2 -and -not $partial) {
-                if ($draft2 -match "Not covered in the materials") {
+                if ($draft2) {
                     $gf2 = Invoke-GapFill $stem $draft2
                     $draft2 = $gf2.draft
                     if ($gf2.extra.Trim()) { $source = $source + "`n`n" + $gf2.extra }
@@ -363,6 +367,12 @@ function Process-OneGuide {
             }
         }
     } catch { Write-RunLog "  grade failed: $($_.Exception.Message)" }
+    # QC: is every answer backed by the module's own material? (qc.py, no AI model; out/<stem>-qc.json)
+    if ($committed) {
+        $qcOut = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") $stem 2>&1 } | Out-String
+        $qcLine = @($qcOut -split "`n" | Where-Object { $_ -match "QC " }) | Select-Object -First 1
+        if ($qcLine) { Write-RunLog ("  " + $qcLine.Trim()) }
+    }
     Add-Content -Path (Join-Path $histDir "runs.jsonl") -Value ($status | ConvertTo-Json -Compress)
 
     $result.Verdict = $verdict

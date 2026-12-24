@@ -18,6 +18,7 @@ const COMMANDS = [
   /^python\s+ingest\.py(\s+(--dry-run|--json))*$/i,
   /^python\s+canvas_scrape\.py\s+(courses|modules\s+[A-Za-z0-9_]+)$/i,
   /^python\s+style\.py\s+(show|rules)$/i,
+  /^python\s+qc\.py\s+([A-Za-z0-9_]+-m\d+|--all)(\s+--json)?$/i,
   /^(type|cat|Get-Content|gc|dir|ls|Get-ChildItem|gci)(\s+[^;|&<>`$]*)?$/i,
 ];
 

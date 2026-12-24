@@ -65,9 +65,18 @@ def main(argv: list[str]) -> int:
     if isinstance(last, str):
         last = [last]
     print("\nguides in the last run (act only on these): " + (", ".join(last) if last else "none"))
+    for g in last:  # QC: answers checked against the module's own material (qc.py)
+        qp = ROOT / "out" / f"{g}-qc.json"
+        if not qp.exists():
+            continue
+        q = json.loads(qp.read_text(encoding="utf-8"))
+        print(f"  QC {g}: {q.get('supported', 0)}/{q.get('answers', 0)} answers backed by the material, "
+              f"{q.get('weak', 0)} weak, {q.get('unsupported', 0)} unsupported, {q.get('gaps', 0)} not covered")
+        for f in [f for f in q.get("flagged", []) if f["status"] == "unsupported"][:5]:
+            print(f"    unsupported: {f['item'][:60]} -> {f['answer'][:90]}")
     idx = json.loads((ROOT / "inbox" / "index.json").read_text(encoding="utf-8")) if (ROOT / "inbox" / "index.json").exists() else {}
     print("\nall guides (for reference only):")
-    print("guide            verdict     grade  gaps  filled copy")
+    print("guide            verdict     grade  gaps  QC (backed/answers)  filled copy")
     for g in sorted((ROOT / "guides").glob("*.md")):
         st = ROOT / "out" / f"{g.stem}-status.json"
         s = json.loads(st.read_text(encoding="utf-8-sig")) if st.exists() else {}
@@ -79,7 +88,12 @@ def main(argv: list[str]) -> int:
                 filled = str(fp) if fp.exists() else "not yet"
             except Exception:
                 pass
-        print(f"{g.stem:<16} {s.get('verdict', 'not run'):<11} {str(s.get('grade', '-')):<6} {str(s.get('not_covered', '-')):<5} {filled}")
+        qp = ROOT / "out" / f"{g.stem}-qc.json"
+        qc = "-"
+        if qp.exists():
+            q = json.loads(qp.read_text(encoding="utf-8"))
+            qc = f"{q.get('supported', 0)}/{q.get('answers', 0)}" + (f" ({q['unsupported']} unsupp.)" if q.get("unsupported") else "")
+        print(f"{g.stem:<16} {s.get('verdict', 'not run'):<11} {str(s.get('grade', '-')):<6} {str(s.get('not_covered', '-')):<5} {qc:<20} {filled}")
     return 0
 
 
