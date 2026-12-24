@@ -141,6 +141,10 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__); return 0
     sys.stdout.reconfigure(encoding="utf-8")
+    if argv[0] == "--check-draft":  # qc.py --check-draft <stem> <draft>  (pipeline; nothing saved)
+        r = check(argv[1], Path(argv[2]), save=False)
+        print(f"unsupported={r.get('unsupported', 0)} weak={r.get('weak', 0)} answers={r.get('answers', 0)}")
+        return 0
     if argv[0] == "--mark-gaps":  # qc.py --mark-gaps <stem> <draft_in> <draft_out>
         print(f"unsupported answers sent for a second look: {mark_gaps(argv[1], Path(argv[2]), Path(argv[3]))}")
         return 0

@@ -297,6 +297,27 @@ function Process-OneGuide {
         $audit = To-Ascii (Strip-F ($ar.choices[0].message.content))
         try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
 
+        # A FAIL that names no concrete problem is an auditor glitch, not a bad draft: cross-check with
+        # QC (answers vs the material, no AI) and, if QC finds nothing unsupported, audit once more
+        # instead of rewriting a draft that has nothing specific to fix.
+        if ($verdict -eq "FAIL") {
+            $listed = 0
+            try { $aj0 = $audit | ConvertFrom-Json; $listed = @(@($aj0.unsupported_claims) + @($aj0.missing_questions) + @($aj0.wording_changes) + @($aj0.ai_phrasing_flags) | Where-Object { $_ }).Count } catch { $listed = 1 }
+            if ($listed -eq 0) {
+                $qcIn = Join-Path $OutAbs "$stem-qc-draft.md"
+                [IO.File]::WriteAllText($qcIn, $draft, [Text.Encoding]::UTF8)
+                $qj = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") --check-draft $stem $qcIn 2>&1 } | Out-String
+                Remove-Item $qcIn -ErrorAction SilentlyContinue
+                if ($qj -match "unsupported=0\b") {
+                    Write-RunLog "  audit FAIL lists no problems and QC finds no unsupported answers - auditing once more"
+                    $ar = Chat "zdr-auditor" $auditorSys $auditorUser $AUDITOR_MAXTOKENS $guideTag
+                    $audit = To-Ascii (Strip-F ($ar.choices[0].message.content))
+                    try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
+                    Write-RunLog "  second audit: $verdict"
+                }
+            }
+        }
+
         if ($verdict -eq "FAIL") {
             Write-RunLog "  audit FAIL - retrying writer once..."
             $fb = ""
