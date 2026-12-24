@@ -98,7 +98,7 @@ try {
         }
         $st = (& python (Join-Path $root "status.py") 2>&1 | Out-String).Trim()
         # needs another run: a failed verdict, or QC found 2+ answers the course material does not back up
-        $failed = @($seen | Where-Object { ((Get-Verdict $_) -match "^(FAIL|ERROR|TRUNCATED|MISSING)$" -or (Get-Unsupported $_) -ge 2) -and -not $retried.Contains($_) })
+        $failed = @($seen | Where-Object { ((Get-Verdict $_) -match "^(FAIL|ERROR|TRUNCATED|MISSING|UNPARSEABLE)$" -or (Get-Unsupported $_) -ge 2) -and -not $retried.Contains($_) })
         $loginBad = $st -match "expired|could not be read|sign in to Canvas"
         Log ("run finished - Cline review round $round (not passed yet: " + $(if ($failed.Count) { $failed -join ", " } else { "none" }) + ")")
         $done = if ($retried.Count) { ($retried -join ", ") } else { "none" }

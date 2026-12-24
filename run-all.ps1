@@ -172,6 +172,17 @@ if ($Guide) {
 
 # Second look at "Not covered in the materials" answers: each one gets its own best passages from the
 # FULL material (the writer only saw a 20000-char selection). Returns the new draft + passages used.
+# Auditor replies sometimes wrap, repeat or break their JSON, or list items they then call supported:
+# audit_json.py recovers the readable audit and drops entries the auditor itself cleared.
+function Clean-Audit($stem, [string]$reply) {
+    $f = Join-Path $OutAbs "$stem-audit-raw.txt"
+    [IO.File]::WriteAllText($f, $reply, [Text.Encoding]::UTF8)
+    $c = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "audit_json.py") $f 2>&1 } | Out-String
+    Remove-Item $f -ErrorAction SilentlyContinue
+    if ($c.Trim().StartsWith("{")) { return $c.Trim() }
+    return $reply
+}
+
 function Invoke-GapFill($stem, [string]$draftText) {
     $in = Join-Path $OutAbs "$stem-gapfill-in.md"; $outF = Join-Path $OutAbs "$stem-gapfill-out.md"; $ex = Join-Path $OutAbs "$stem-gapfill-passages.md"
     [IO.File]::WriteAllText($in, $draftText, [Text.Encoding]::UTF8)
@@ -247,7 +258,15 @@ function Process-OneGuide {
     $histDir = Join-Path $OutAbs "history"
     if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
     $prevVerdict = ""
-    if (Test-Path -LiteralPath $statusPath) { try { $prevVerdict = [string](Get-Content -LiteralPath $statusPath -Raw | ConvertFrom-Json).verdict } catch {} }
+    $prevGrade = 0.0; $prevStamp = ""; $prevStatusRaw = ""
+    if (Test-Path -LiteralPath $statusPath) {
+        try {
+            $prevStatusRaw = Get-Content -LiteralPath $statusPath -Raw
+            $ps0 = $prevStatusRaw | ConvertFrom-Json
+            $prevVerdict = [string]$ps0.verdict; $prevStamp = [string]$ps0.run_stamp
+            if ($ps0.grade) { $prevGrade = [double]$ps0.grade }
+        } catch {}
+    }
     $committed = $false
     try {
         if ($source.Trim().Length -lt 200) {
@@ -302,7 +321,7 @@ function Process-OneGuide {
         # --- auditor ---
         $auditorUser = "SOURCE:`n`n$source`n`nORIGINAL_GUIDE:`n`n$guideText`n`nDRAFT:`n`n$draft"
         $ar = Chat "zdr-auditor" $auditorSys $auditorUser $AUDITOR_MAXTOKENS $guideTag
-        $audit = To-Ascii (Strip-F ($ar.choices[0].message.content))
+        $audit = Clean-Audit $stem (To-Ascii (Strip-F ($ar.choices[0].message.content)))
         try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
 
         # A FAIL that names no concrete problem is an auditor glitch, not a bad draft: cross-check with
@@ -321,7 +340,7 @@ function Process-OneGuide {
                 if ($qj -match "unsupported=0\b") {
                     Write-RunLog "  audit FAIL lists no problems and QC finds no unsupported answers - auditing once more"
                     $ar = Chat "zdr-auditor" $auditorSys $auditorUser $AUDITOR_MAXTOKENS $guideTag
-                    $audit = To-Ascii (Strip-F ($ar.choices[0].message.content))
+                    $audit = Clean-Audit $stem (To-Ascii (Strip-F ($ar.choices[0].message.content)))
                     try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
                     Write-RunLog "  second audit: $verdict"
                 }
@@ -351,7 +370,7 @@ function Process-OneGuide {
                     if ($gf2.extra.Trim()) { $source = $source + "`n`n" + $gf2.extra }
                 }
                 $ar2 = Chat "zdr-auditor" $auditorSys "SOURCE:`n`n$source`n`nORIGINAL_GUIDE:`n`n$guideText`n`nDRAFT:`n`n$draft2" $AUDITOR_MAXTOKENS $guideTag
-                $audit2 = To-Ascii (Strip-F ($ar2.choices[0].message.content))
+                $audit2 = Clean-Audit $stem (To-Ascii (Strip-F ($ar2.choices[0].message.content)))
                 try { $verdict = [string]($audit2 | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
                 $draft = $draft2; $audit = $audit2
             } else {
@@ -400,6 +419,19 @@ function Process-OneGuide {
             }
         }
     } catch { Write-RunLog "  grade failed: $($_.Exception.Message)" }
+    # A non-passing run that graded lower than the previous non-passing run: put the previous back
+    # (this run stays in out\history), so a retry never leaves a worse filled copy.
+    if ($committed -and $verdict -ne "PASS" -and $prevVerdict -ne "PASS" -and $prevGrade -gt 0 -and $prevStamp -and
+        $status.grade -ne $null -and [double]$status.grade -lt $prevGrade) {
+        $pd = Join-Path $histDir "$stem-$prevStamp-draft.md"; $pa = Join-Path $histDir "$stem-$prevStamp-audit.json"
+        if ((Test-Path $pd) -and (Test-Path $pa)) {
+            Copy-Item $pd $draftPath -Force; Copy-Item $pa $auditPath -Force
+            [IO.File]::WriteAllText($statusPath, $prevStatusRaw, [Text.Encoding]::UTF8)
+            Write-RunLog "  grade $($status.grade) is below the previous run's $prevGrade - kept the previous draft"
+            [void](& { $ErrorActionPreference = "Continue"; & $py (Join-Path $Dir "grade.py") $stem 2>&1 } | Out-String)
+            $verdict = $prevVerdict
+        }
+    }
     # QC: is every answer backed by the module's own material? (qc.py, no AI model; out/<stem>-qc.json)
     if ($committed) {
         $qcOut = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") $stem 2>&1 } | Out-String

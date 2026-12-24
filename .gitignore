@@ -16,6 +16,7 @@
 !/fill_gaps.py
 !/guard.py
 !/qc.py
+!/audit_json.py
 !/requirements.txt
 !/inbox-agent.ps1
 !/pipeline-bg.ps1
