@@ -105,6 +105,7 @@ try {
         $all = if ($seen.Count) { ($seen -join ", ") } else { "none" }
         $out = Invoke-ClineAgent ($rules + "`n`nTASK: Work in the folder $root. A study-guide pipeline run has finished. This is what python status.py printed just now:`n----`n$st`n----`n" +
             "Guides handled in this session: $all. Already retried (never again): $done.`n" +
+            "Guides that need a retry now (failed verdict, or 2+ answers the material does not back up): " + $(if ($failed.Count) { ($failed -join ", ") + ". Choose RETRY for one of these; do not REPORT while this list is not empty." } else { "none - choose REPORT:." }) + "`n" +
             "Decide ONE next step and end your session by calling the submit_and_exit tool with a summary that starts with exactly one of these words:`n" +
             "LOGIN - if the output says the Canvas login expired or the course material could not be read" + $(if ($cookieTried) { " (already tried once: do not choose LOGIN again, say in your REPORT that I must sign in to Canvas in Chrome)" } else { "" }) + ".`n" +
             "RETRY <guide> - for ONE guide handled in this session whose verdict is FAIL, ERROR or TRUNCATED, or whose QC line shows 2 or more unsupported answers (answers the course material does not back up), and that was not retried yet, for example: RETRY apush1-m3`n" +
