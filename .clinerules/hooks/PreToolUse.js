@@ -22,8 +22,18 @@ const COMMANDS = [
   /^(type|cat|Get-Content|gc|dir|ls|Get-ChildItem|gci)(\s+[^;|&<>`$]*)?$/i,
 ];
 
+// Cline sessions started by inbox-agent.ps1 (STUDY_AGENT_WAITS=1) only review results and decide;
+// the agent script runs the commands. There only these read-only commands are allowed.
+const REVIEW_ONLY = process.env.STUDY_AGENT_WAITS === "1";
+const REVIEW_COMMANDS = [
+  /^python\s+status\.py$/i,
+  /^python\s+qc\.py\s+([A-Za-z0-9_]+-m\d+|--all)(\s+--json)?$/i,
+  /^python\s+style\.py\s+show$/i,
+  /^(type|cat|Get-Content|gc|dir|ls|Get-ChildItem|gci)(\s+[^;|&<>`$]*)?$/i,
+];
+
 function log(line) {
-  try { fs.mkdirSync(path.dirname(LOG), { recursive: true }); fs.appendFileSync(LOG, `[${new Date().toISOString()}] ${line}\n`); } catch {}
+  try { fs.mkdirSync(path.dirname(LOG), { recursive: true }); fs.appendFileSync(LOG, `[${new Date().toISOString()}]${REVIEW_ONLY ? " (review)" : ""} ${line}\n`); } catch {}
 }
 
 function commandAllowed(cmd) {
@@ -37,6 +47,8 @@ function commandAllowed(cmd) {
       continue;
     }
     if (/&&|\|\||\||>|<|`|\$\(/.test(p)) return `pipes, redirects and sub-commands are not allowed: ${p}`;
+    if (REVIEW_ONLY && !REVIEW_COMMANDS.some((re) => re.test(p)))
+      return `this review session only looks at results (python status.py, python qc.py <guide>, reading files); the agent script runs everything else from your submit_and_exit decision: ${p}`;
     if (!COMMANDS.some((re) => re.test(p))) return `not an allowed study-guide command: ${p}`;
     if (FORBIDDEN.test(p.replace(/status\.py|pipeline-bg\.ps1/gi, ""))) return `mentions quizzes/tests/DBQs/submitting: ${p}`;
   }

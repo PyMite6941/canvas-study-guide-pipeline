@@ -62,7 +62,7 @@ def test_forbidden_file_names():
         assert not guard.SECTION.search(name)
 
 
-def hook(tool, params):
+def hook(tool, params, review=False):
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
@@ -70,6 +70,9 @@ def hook(tool, params):
     import os
     import tempfile
     env = dict(os.environ, STUDY_GUARD_LOG=os.path.join(tempfile.gettempdir(), "study-guard-test.log"))
+    env.pop("STUDY_AGENT_WAITS", None)
+    if review:
+        env["STUDY_AGENT_WAITS"] = "1"
     out = subprocess.run([node, str(ROOT / ".clinerules" / "hooks" / "PreToolUse.js")], input=json.dumps(ev),
                          capture_output=True, text=True, timeout=30, env=env).stdout
     return json.loads(out or "{}").get("cancel") is True
@@ -100,3 +103,15 @@ def test_hook_allows_pipeline(tool, params):
 ])
 def test_hook_blocks_everything_else(tool, params):
     assert hook(tool, params)
+
+
+@pytest.mark.parametrize("cmd,blocked", [
+    ("python status.py", False),
+    ("python qc.py apush1-m3", False),
+    ("Get-Content out\\apush1-m3-qc.json", False),
+    (".\\pipeline-bg.ps1 -Guide apush1-m3 -Redo", True),
+    ("python status.py --wait 20 --poll 1", True),
+    ("python refresh_cookie_pw.py --force", True),
+])
+def test_review_session_only_looks(cmd, blocked):
+    assert hook("run_commands", {"commands": cmd}, review=True) is blocked
