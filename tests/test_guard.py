@@ -67,8 +67,11 @@ def hook(tool, params):
     if not node:
         pytest.skip("node not installed")
     ev = {"preToolUse": {"toolName": tool, "parameters": params}}
+    import os
+    import tempfile
+    env = dict(os.environ, STUDY_GUARD_LOG=os.path.join(tempfile.gettempdir(), "study-guard-test.log"))
     out = subprocess.run([node, str(ROOT / ".clinerules" / "hooks" / "PreToolUse.js")], input=json.dumps(ev),
-                         capture_output=True, text=True, timeout=30).stdout
+                         capture_output=True, text=True, timeout=30, env=env).stdout
     return json.loads(out or "{}").get("cancel") is True
 
 

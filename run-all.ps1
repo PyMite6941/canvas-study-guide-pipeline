@@ -311,6 +311,8 @@ function Process-OneGuide {
         if ($verdict -eq "FAIL") {
             $listed = 0
             try { $aj0 = $audit | ConvertFrom-Json; $listed = @(@($aj0.unsupported_claims) + @($aj0.missing_questions) + @($aj0.wording_changes) + @($aj0.ai_phrasing_flags) | Where-Object { $_ }).Count } catch { $listed = 1 }
+            # problems written only in the notes still count as listed problems
+            if (-not $listed -and $aj0 -and ([string]$aj0.notes) -match "not (explicitly )?(stated|supported|in the source|mentioned)|unsupported|incomplete|missing|outside knowledge") { $listed = 1 }
             if ($listed -eq 0) {
                 $qcIn = Join-Path $OutAbs "$stem-qc-draft.md"
                 [IO.File]::WriteAllText($qcIn, $draft, [Text.Encoding]::UTF8)
@@ -332,6 +334,8 @@ function Process-OneGuide {
             try {
                 $aj = $audit | ConvertFrom-Json
                 $fb = (@($aj.unsupported_claims) + @($aj.missing_questions) + @($aj.wording_changes) + @($aj.ai_phrasing_flags) | Where-Object { $_ }) -join "; "
+                # some auditor replies leave the lists empty and put the problems in "notes" only
+                if (-not $fb -and $aj.notes) { $fb = [string]$aj.notes }
             } catch {}
             $writerUser2 = $writerUser + "`n`nThe previous draft failed audit. Fix these issues and nothing else:`n$fb`n`nOutput the COMPLETE guide again: every heading, question, chart row and answer, not only the parts you changed. Never write '...' in place of an answer."
             $resp2 = Chat "zdr-writer" $writerSys $writerUser2 $tok $guideTag

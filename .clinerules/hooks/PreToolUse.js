@@ -6,7 +6,7 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const LOG = path.join(ROOT, "logs", "agent", "guard.log");
+const LOG = process.env.STUDY_GUARD_LOG || path.join(ROOT, "logs", "agent", "guard.log");  // tests log elsewhere
 
 const ALLOWED_TOOLS = new Set(["run_commands", "read_files", "submit_and_exit"]);
 const FORBIDDEN = /\b(quiz|exam|test|dbq|document[- ]based|leq|saq|frq|essay|submi|turn[- ]?in)/i;

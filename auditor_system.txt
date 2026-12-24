@@ -21,6 +21,14 @@ TASK
 7. Flag any AI-sounding phrasing (delve, moreover, "it's important to
    note", tricolons, ending summaries).
 
+8. A claim counts as supported if the source states it anywhere in the
+   material, not only in the section with the same title.
+9. Every problem you find goes into one of the lists, one entry per
+   problem, naming the question and what is wrong (for example
+   "Emancipation question: leaves out that border states were exempt").
+   FAIL only if at least one list has an entry. "notes" is for a short
+   summary and never holds a problem that is not also in a list.
+
 OUTPUT — JSON only, no text before or after:
 {
   "verdict": "PASS" or "FAIL",
