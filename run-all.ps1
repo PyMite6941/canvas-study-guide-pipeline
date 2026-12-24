@@ -93,7 +93,8 @@ function Chat($model, $system, $user, [int]$max = 4096, $guideTag = "run") {
     $bytes = [Text.Encoding]::UTF8.GetBytes($json)
     $start = Get-Date
     $last = ""
-    for ($i=1; $i -le 3; $i++) {
+    $tries = 3
+    for ($i=1; $i -le $tries; $i++) {
         try {
             $resp = Invoke-RestMethod -Uri "$base/chat/completions" -Method Post `
                 -Headers @{Authorization="Bearer $key"} -ContentType "application/json; charset=utf-8" `
@@ -120,7 +121,7 @@ function Chat($model, $system, $user, [int]$max = 4096, $guideTag = "run") {
         } catch {
             $last = $_.Exception.Message
             try { $r = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream()); $t=$r.ReadToEnd(); if ($t) { $last=$t } } catch {}
-            Write-RunLog "    retry $i/3: $($last.Substring(0,[Math]::Min(140,$last.Length)))" -ForegroundColor Yellow
+            Write-RunLog "    retry $i/$($tries): $($last.Substring(0,[Math]::Min(140,$last.Length)))" -ForegroundColor Yellow
             if ($last -match "truncated|finish_reason: length|token limit|timed out") {
                 # the model ran out of room (or time) while reasoning: switch its thinking off so it
                 # answers directly (a bigger budget rarely helped and cost minutes per try)
@@ -134,7 +135,14 @@ function Chat($model, $system, $user, [int]$max = 4096, $guideTag = "run") {
                 }
                 $bytes = [Text.Encoding]::UTF8.GetBytes(($obj | ConvertTo-Json -Depth 6 -Compress))
             }
-            if ($i -lt 3) { Start-Sleep -Seconds 15 }
+            # OmniRoute itself busy or rate-limited (all providers skipped, combo timeout): wait it out
+            # with growing pauses (up to ~20 min in all) instead of failing the guide
+            if ($last -match "temporarily unavailable|COMBO_TIMEOUT|rate.?limit|429|503|Unable to connect|actively refused") {
+                if ($tries -lt 8) { $tries = 8 }
+                $pause = [Math]::Min(300, 30 * $i)
+                Write-RunLog "    OmniRoute busy - waiting $pause s"
+                if ($i -lt $tries) { Start-Sleep -Seconds $pause }
+            } elseif ($i -lt $tries) { Start-Sleep -Seconds 15 }
         }
     }
     throw "call failed: $last"

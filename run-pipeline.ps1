@@ -60,6 +60,11 @@ if (Test-Path $lock) {
     if ($old -and (Get-Process -Id $old -ErrorAction SilentlyContinue)) { Write-Host "Another pipeline run is in progress (pid $old)." -ForegroundColor Yellow; return }
 }
 Set-Content -Path $lock -Value $PID
+# keep the PC from going to sleep while this run works (released when this process ends)
+try {
+    Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);' -ErrorAction Stop
+    [void][Win32.Power]::SetThreadExecutionState([uint32]"0x80000001")  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+} catch {}
 try {
 
 $cfgPath = Join-Path $Dir "pipeline.config.json"

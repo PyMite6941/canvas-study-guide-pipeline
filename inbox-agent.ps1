@@ -88,6 +88,14 @@ try {
     for ($round = 1; $round -le 10 -and -not $reported; $round++) {
         Wait-Pipeline
         foreach ($g in Get-LastRunGuides) { if ($g -and -not $seen.Contains($g)) { $seen.Add($g) } }
+        # the guide check is a must: QC every guide of this session against its course material before
+        # Cline sees the results (cheap, no AI), whatever the pipeline run did
+        foreach ($g in $seen) {
+            if (Test-Path (Join-Path $root "out\$g-draft.md")) {
+                $q = (& { $ErrorActionPreference = "Continue"; & python (Join-Path $root "qc.py") $g 2>&1 } | Out-String) -split "`n" | Where-Object { $_ -match "QC " } | Select-Object -First 1
+                if ($q) { Log ("  " + $q.Trim()) } else { Log "  QC could not check $g" }
+            }
+        }
         $st = (& python (Join-Path $root "status.py") 2>&1 | Out-String).Trim()
         # needs another run: a failed verdict, or QC found 2+ answers the course material does not back up
         $failed = @($seen | Where-Object { ((Get-Verdict $_) -match "^(FAIL|ERROR|TRUNCATED|MISSING)$" -or (Get-Unsupported $_) -ge 2) -and -not $retried.Contains($_) })

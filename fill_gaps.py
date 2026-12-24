@@ -59,13 +59,13 @@ def find_gaps(lines: list[str]) -> list[dict]:
     return gaps
 
 
-def passages_for(asks: list[str], source: str) -> list[list[int]]:
+def passages_for(asks: list[str], source: str, per_item: int = 0) -> list[list[int]]:
     ps = ss.passages_of(ss.clean(source))
     pterms = [Counter(ss.terms(p[1])) for p in ps]
     df = Counter(t for tf in pterms for t in tf)
     n = max(1, len(ps))
     idf = {t: math.log(1 + n / (1 + c)) for t, c in df.items()}
-    per = max(900, min(2400, TOTAL_BUDGET // max(1, len(asks))))
+    per = per_item or max(900, min(2400, TOTAL_BUDGET // max(1, len(asks))))
     out = []
     for a in asks:
         qt = Counter(ss.terms(a))
@@ -115,7 +115,7 @@ def main(argv: list[str]) -> int:
         return {str(k): str(v) for k, v in json.loads(m.group(0)).items()} if m else {}
 
     # small batches keep each request well inside the models' limits; each batch is tried twice
-    answers, failed = {}, 0
+    answers, failed, err = {}, 0, None
     ids = list(range(1, len(gaps) + 1))
     for start in range(0, len(ids), 5):
         batch = ids[start:start + 5]
@@ -126,7 +126,47 @@ def main(argv: list[str]) -> int:
                 err = e
         else:
             failed += len(batch)
-    if failed == len(gaps):
+    # Gaps still open get one more try each, alone, with more of their passages. The model must quote
+    # the passage it used; an answer is kept only if that quote really is in the passages.
+    def norm(t: str) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+    deep = passages_for([g["ask"] for g in gaps], source, per_item=3600)[0]
+    for k in ids:
+        a = re.sub(r"\s+", " ", answers.get(str(k), "")).strip()
+        if a and GAP.lower() not in a.lower() and a.strip(" .") != "":
+            continue
+        idx = deep[k - 1]
+        text = "\n\n".join(ps[i][1] for i in idx)
+        if not text:
+            continue
+        prompt = ("A study-guide question was left unanswered, but the passages below come from this module's own "
+                  "material and were picked because they match it, so they usually DO contain the answer (often in "
+                  "different words). Answer it using ONLY these passages, in one or two short plain sentences"
+                  + (" (a short phrase: it is a chart cell)" if gaps[k - 1]["cell"] is not None else "") + ". "
+                  "Give as evidence a short exact quote (5-25 words) copied from the passages. Only if no passage "
+                  "is about this topic at all, answer exactly: " + GAP + ". Never use outside knowledge.\n"
+                  + (f"\nWrite in this student's style:\n{style}\n" if style else "")
+                  + "\nReturn only JSON: {\"answer\": \"...\", \"quote\": \"...\"}\n\nQUESTION: " + gaps[k - 1]["ask"]
+                  + "\n\nPASSAGES:\n" + text)
+        for attempt in range(2):
+            try:
+                body = {"model": "zdr-writer", "max_tokens": 4096, "temperature": 0.2,
+                        "messages": [{"role": "user", "content": prompt}], "chat_template_kwargs": {"enable_thinking": False}}
+                req = urllib.request.Request(OMNI, data=json.dumps(body).encode(), method="POST",
+                                             headers={"Content-Type": "application/json", "Authorization": f"Bearer {omni_key()}"})
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    out = json.loads(r.read())["choices"][0]["message"]["content"] or ""
+                m = re.search(r"\{.*\}", out, re.S)
+                j = json.loads(m.group(0)) if m else {}
+                ans, quote = str(j.get("answer", "")).strip(), norm(str(j.get("quote", "")))
+                if ans and GAP.lower() not in ans.lower() and len(quote.split()) >= 4 and quote in norm(text):
+                    answers[str(k)] = ans
+                    picks[k - 1] = idx
+                break
+            except Exception as e:
+                err = e
+    if failed == len(gaps) and not any(GAP.lower() not in v.lower() for v in answers.values()):
         Path(dout).write_text(draft, encoding="utf-8"); print(f"gaps: {len(gaps)}, second look failed ({err}) - draft unchanged"); return 0
     filled, used = 0, set()
     for k, (g, idx) in enumerate(zip(gaps, picks), 1):
