@@ -110,7 +110,7 @@ try {
             "LOGIN - if the output says the Canvas login expired or the course material could not be read" + $(if ($cookieTried) { " (already tried once: do not choose LOGIN again, say in your REPORT that I must sign in to Canvas in Chrome)" } else { "" }) + ".`n" +
             "RETRY <guide> - for ONE guide handled in this session whose verdict is FAIL, ERROR or TRUNCATED, or whose QC line shows 2 or more unsupported answers (answers the course material does not back up), and that was not retried yet, for example: RETRY apush1-m3`n" +
             "REPORT: - when nothing is left to retry. One line per guide handled in this session (verdict, grade, gaps, filled copy path), any file that was 'not recognised' (its course needs a 'match' in pipeline.config.json), the QC line for each guide (how many answers are backed by the course material), and anything I must do myself.`n" +
-            "I run the commands for you; do not run pipeline commands yourself. You may run python status.py once if you need to check something.")
+            "I run the commands for you; do not run pipeline commands yourself. The only commands you may run to look closer are exactly: python status.py, python qc.py <guide> (no other options), and reading files in out\\ or guides\\. Anything else ends your session.")
         # Cline's last decision word in its output; checked against the rules before anything runs
         $dec = [regex]::Matches($out, "\b(RETRY\s+[A-Za-z0-9_]+-m\d+|LOGIN|REPORT:)")
         $choice = if ($dec.Count) { $dec[$dec.Count - 1].Value } else { "" }
@@ -134,9 +134,20 @@ try {
     }
     Wait-Pipeline
     $report = Join-Path $root "out\last-agent-report.txt"
-    $all = Get-Content $log -Raw
-    $at = $all.LastIndexOf("REPORT:")
-    $body = if ($at -ge 0) { $all.Substring($at) } else { ((Get-Content $log -Tail 30) -join "`n") }
+    # the script's own summary, from the result files (never depends on what Cline wrote)
+    $idx = $null; try { $idx = Get-Content (Join-Path $root "inbox\index.json") -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+    $lines = @("Study guides handled: $(if ($seen.Count) { $seen -join ', ' } else { 'none' })")
+    foreach ($g in $seen) {
+        $s = $null; try { $s = Get-Content (Join-Path $root "out\$g-status.json") -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+        $q = $null; try { $q = Get-Content (Join-Path $root "out\$g-qc.json") -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+        $l = "- ${g}: verdict $(if ($s) { $s.verdict } else { 'not run' }), grade $(if ($s -and $s.grade) { $s.grade } else { '-' })"
+        if ($q) { $l += "; check: $($q.supported) of $($q.answers) answers backed by the course material, $($q.weak) weak, $($q.unsupported) unsupported, $($q.gaps) not covered" }
+        if ($retried.Contains($g)) { $l += "; retried once" }
+        $lines += $l
+    }
+    $filledDir = Join-Path $env:USERPROFILE "Downloads\Completed Study Guides"
+    $lines += "Filled copies: $filledDir"
+    $lines += "Full log of this session: $log"
     $st = & python (Join-Path $root "status.py") 2>&1 | Out-String
-    Set-Content -Path $report -Encoding utf8 -Value ($body.Trim() + "`n`n--- status ---`n" + $st.Trim())
+    Set-Content -Path $report -Encoding utf8 -Value (($lines -join "`n") + "`n`n--- status ---`n" + $st.Trim())
 } finally { Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue }
