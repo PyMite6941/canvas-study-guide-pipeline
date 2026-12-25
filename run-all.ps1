@@ -183,7 +183,7 @@ function Clean-Audit($stem, [string]$reply) {
     return $reply
 }
 
-function Invoke-GapFill($stem, [string]$draftText) {
+function Invoke-GapFill($stem, [string]$draftText, [string]$hints = "") {
     $in = Join-Path $OutAbs "$stem-gapfill-in.md"; $outF = Join-Path $OutAbs "$stem-gapfill-out.md"; $ex = Join-Path $OutAbs "$stem-gapfill-passages.md"
     [IO.File]::WriteAllText($in, $draftText, [Text.Encoding]::UTF8)
     # QC first: answers with almost no support in the material become gaps, so they get the same
@@ -191,7 +191,7 @@ function Invoke-GapFill($stem, [string]$draftText) {
     $qm = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") --mark-gaps $stem $in $in 2>&1 } | Out-String
     if ($qm -match "second look: [1-9]") { Write-RunLog ("  QC: " + $qm.Trim()) }
     # stderr from a native command is a terminating error under "Stop" in PowerShell 5.1
-    $msg = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "fill_gaps.py") $stem $in $outF $ex 2>&1 } | Out-String
+    $msg = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "fill_gaps.py") $stem $in $outF $ex $(if ($hints) { $hints }) 2>&1 } | Out-String
     Write-RunLog ("  " + $msg.Trim())
     $res = @{ draft = $draftText; extra = "" }
     if ((Test-Path $outF) -and (Get-Item $outF).Length -gt 0) { $res.draft = To-Ascii (Read-T $outF) }
@@ -259,6 +259,7 @@ function Process-OneGuide {
     if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
     $prevVerdict = ""
     $prevGrade = 0.0; $prevStamp = ""; $prevStatusRaw = ""
+    $targeted = $false
     if (Test-Path -LiteralPath $statusPath) {
         try {
             $prevStatusRaw = Get-Content -LiteralPath $statusPath -Raw
@@ -347,7 +348,32 @@ function Process-OneGuide {
             }
         }
 
+        # Targeted fix first: only the answers the auditor named are rewritten from their passages
+        # (evidence-checked, old answer kept if no backed fix), the rest of the draft stays. A full
+        # writer retry only runs when no flagged answer could be matched to a question.
         if ($verdict -eq "FAIL") {
+            $ta = Join-Path $OutAbs "$stem-fix-audit.json"; $ti = Join-Path $OutAbs "$stem-fix-in.md"; $th = Join-Path $OutAbs "$stem-fix-hints.json"
+            [IO.File]::WriteAllText($ta, $audit, [Text.Encoding]::UTF8)
+            [IO.File]::WriteAllText($ti, $draft, [Text.Encoding]::UTF8)
+            $mk = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") --mark-audit $stem $ta $ti $ti $th 2>&1 } | Out-String
+            Write-RunLog ("  " + $mk.Trim())
+            if ($mk -match "targeted fix: [1-9]") {
+                $marked = Read-T $ti
+                $gfx = Invoke-GapFill $stem $marked $th
+                if ($gfx.draft -and $gfx.draft -ne $marked) {
+                    if ($gfx.extra.Trim()) { $source = $source + "`n`n" + $gfx.extra }
+                    $draft = $gfx.draft
+                    $ar = Chat "zdr-auditor" $auditorSys "SOURCE:`n`n$source`n`nORIGINAL_GUIDE:`n`n$guideText`n`nDRAFT:`n`n$draft" $AUDITOR_MAXTOKENS $guideTag
+                    $audit = Clean-Audit $stem (To-Ascii (Strip-F ($ar.choices[0].message.content)))
+                    try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
+                    Write-RunLog "  audit after the targeted fix: $verdict"
+                    $targeted = $true
+                }
+            }
+            Remove-Item $ta, $ti, $th -ErrorAction SilentlyContinue
+        }
+
+        if ($verdict -eq "FAIL" -and -not $targeted) {
             Write-RunLog "  audit FAIL - retrying writer once..."
             $fb = ""
             try {

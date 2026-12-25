@@ -40,3 +40,19 @@ def test_mark_gaps_sends_unsupported_answers_to_second_look(tmp_path, monkeypatc
     assert qc.mark_gaps("t-m1", tmp_path / "out" / "t-m1-draft.md", out) == 1
     text = out.read_text(encoding="utf-8")
     assert "Napoleon" not in text and "Not covered in the materials" in text and "Jefferson" in text
+
+
+def test_mark_audit_marks_only_the_flagged_answer(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, DRAFT.replace("Napoleon Bonaparte invaded Moscow with cavalry regiments.",
+                                               "It taxed printed paper."))
+    audit = tmp_path / "audit.json"
+    audit.write_text('{"verdict": "FAIL", "unsupported_claims": [], "notes": "The Stamp Act answer leaves out '
+                     'that the tax applied to newspapers and legal documents. The Declaration answer is supported."}',
+                     encoding="utf-8")
+    out, hints = tmp_path / "m.md", tmp_path / "h.json"
+    assert qc.mark_audit("t-m1", audit, tmp_path / "out" / "t-m1-draft.md", out, hints) == 1
+    text = out.read_text(encoding="utf-8")
+    assert "It taxed printed paper." not in text and "Jefferson" in text
+    import json
+    h = json.loads(hints.read_text(encoding="utf-8"))
+    assert list(h) == ["What did the Stamp Act tax?"] and h["What did the Stamp Act tax?"]["original"] == "It taxed printed paper."

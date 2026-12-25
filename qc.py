@@ -114,6 +114,46 @@ def check(stem: str, draft_path: Path | None = None, save: bool = True) -> dict:
     return rep
 
 
+def mark_audit(stem: str, audit_path: Path, draft_in: Path, draft_out: Path, hints_out: Path) -> int:
+    """Answers the auditor named as wrong become gaps, so fill_gaps.py rewrites just those from their
+    passages (the auditor's comment goes along as a hint, the old answer is kept if no passage-backed
+    answer comes back). Everything else in the draft stays as it is. Returns how many were marked."""
+    import audit_json
+    a = audit_json.clean(audit_path.read_text(encoding="utf-8-sig", errors="replace"))
+    entries = [str(e) for k in audit_json.LISTS if k != "extra_questions" for e in a.get(k, [])]
+    if not entries and a.get("notes"):  # problems written only in the notes: one entry per sentence
+        entries = [s for s in re.split(r"(?<=[.;])\s+(?=[A-Z0-9(])", str(a["notes"]))
+                   if len(s) > 30 and not audit_json.CLEARED.search(s)]
+    guide = (ROOT / "guides" / f"{stem}.md").read_text(encoding="utf-8-sig")
+    heading, head_of = "", {}
+    for line in guide.splitlines():
+        if line.startswith("## "):
+            heading = line[3:]
+        head_of.setdefault(line.strip(), heading)
+    text = draft_in.read_text(encoding="utf-8-sig")
+    qs = grade.parse_guide(guide)
+    answers, _, _ = grade.split_answers(text, qs, guide)
+    words = lambda s: set(re.findall(r"[a-z]{4,}", s.lower()))
+    hints, n = {}, 0
+    for e in entries:
+        ew = words(e)
+        best, score = None, 0.0
+        for q in qs:
+            qw = words(q) - {"what", "which", "were", "this", "that", "they", "with", "have", "explain", "describe"}
+            sc = len((qw | words(head_of.get(q.strip(), ""))) & ew) / max(1, len(qw))
+            if sc > score:
+                best, score = q, sc
+        ans = (answers.get(best) or "").strip() if best else ""
+        if score < 0.5 or not ans or GAP in ans.lower() or best in hints or text.count(ans) != 1:
+            continue
+        text = text.replace(ans, "Not covered in the materials", 1)
+        hints[best] = {"issue": e[:600], "original": ans}
+        n += 1
+    draft_out.write_text(text, encoding="utf-8")
+    hints_out.write_text(json.dumps(hints, ensure_ascii=False, indent=1), encoding="utf-8")
+    return n
+
+
 def mark_gaps(stem: str, draft_in: Path, draft_out: Path) -> int:
     """Copy a draft with every unsupported answer replaced by the gap note, so fill_gaps.py takes a
     second look at it with the passages that best match its question. Returns how many were marked."""
@@ -144,6 +184,10 @@ def main(argv: list[str]) -> int:
     if argv[0] == "--check-draft":  # qc.py --check-draft <stem> <draft>  (pipeline; nothing saved)
         r = check(argv[1], Path(argv[2]), save=False)
         print(f"unsupported={r.get('unsupported', 0)} weak={r.get('weak', 0)} answers={r.get('answers', 0)}")
+        return 0
+    if argv[0] == "--mark-audit":  # qc.py --mark-audit <stem> <audit> <draft_in> <draft_out> <hints_out>
+        n = mark_audit(argv[1], Path(argv[2]), Path(argv[3]), Path(argv[4]), Path(argv[5]))
+        print(f"answers the auditor flagged, sent for a targeted fix: {n}")
         return 0
     if argv[0] == "--mark-gaps":  # qc.py --mark-gaps <stem> <draft_in> <draft_out>
         print(f"unsupported answers sent for a second look: {mark_gaps(argv[1], Path(argv[2]), Path(argv[3]))}")

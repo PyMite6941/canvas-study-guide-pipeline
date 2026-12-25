@@ -1,6 +1,10 @@
 """Second look at answers the writer marked "Not covered in the materials".
 
-  python fill_gaps.py <stem> <draft_in> <draft_out> <passages_out>
+  python fill_gaps.py <stem> <draft_in> <draft_out> <passages_out> [hints.json]
+
+hints.json (from qc.py --mark-audit): {question: {"issue": auditor comment, "original": old answer}}.
+A hinted gap is an answer the auditor called wrong: the comment goes with the question, and if no
+passage-backed answer comes back the original answer is put back instead of a gap.
 
 The writer only sees the best ~20000 characters of a module's material, so it can miss an answer
 that is in the rest. For each gap this finds that question's own best passages in the FULL
@@ -83,11 +87,18 @@ def passages_for(asks: list[str], source: str, per_item: int = 0) -> list[list[i
 def main(argv: list[str]) -> int:
     if len(argv) < 4:
         print(__doc__); return 2
-    stem, din, dout, pout = argv[:4]
+    stem, din, dout, pout = argv[:4]  # argv[4]: optional hints.json
     sys.stdout.reconfigure(encoding="utf-8")
     draft = Path(din).read_text(encoding="utf-8-sig")
     lines = draft.splitlines()
     gaps = find_gaps(lines)
+    hints = json.loads(Path(argv[4]).read_text(encoding="utf-8")) if len(argv) > 4 and Path(argv[4]).exists() else {}
+    def hint_of(g: dict) -> dict | None:
+        q = g["ask"].rsplit(" [", 1)[0].strip()
+        return hints.get(q) if g["cell"] is None else None
+    def hint_text(g: dict) -> str:
+        h = hint_of(g)
+        return (f"\n(A reviewer found this problem with the earlier answer: {h['issue']} Fix it using only the passages.)" if h else "")
     Path(pout).write_text("", encoding="utf-8")
     if not gaps:
         Path(dout).write_text(draft, encoding="utf-8"); print("gaps: none"); return 0
@@ -98,7 +109,7 @@ def main(argv: list[str]) -> int:
         items = []
         for k in batch:
             text = "\n\n".join(ps[i][1] for i in picks[k - 1]) or "(no passage found)"
-            items.append(f"ITEM {k}: {gaps[k - 1]['ask']}\nPASSAGES FOR ITEM {k}:\n{text}")
+            items.append(f"ITEM {k}: {gaps[k - 1]['ask']}{hint_text(gaps[k - 1])}\nPASSAGES FOR ITEM {k}:\n{text}")
         prompt = ("Some study-guide questions were left unanswered. For each ITEM, answer it using ONLY the passages given "
                   "for that item. If those passages do not answer it, the answer is exactly: " + GAP + ". Never use outside "
                   "knowledge. Keep each answer short (one or two sentences, or a short phrase for a table cell) and plain.\n"
@@ -147,7 +158,7 @@ def main(argv: list[str]) -> int:
                   "Give as evidence a short exact quote (5-25 words) copied from the passages. Only if no passage "
                   "is about this topic at all, answer exactly: " + GAP + ". Never use outside knowledge.\n"
                   + (f"\nWrite in this student's style:\n{style}\n" if style else "")
-                  + "\nReturn only JSON: {\"answer\": \"...\", \"quote\": \"...\"}\n\nQUESTION: " + gaps[k - 1]["ask"]
+                  + "\nReturn only JSON: {\"answer\": \"...\", \"quote\": \"...\"}\n\nQUESTION: " + gaps[k - 1]["ask"] + hint_text(gaps[k - 1])
                   + "\n\nPASSAGES:\n" + text)
         for attempt in range(2):
             try:
@@ -172,6 +183,9 @@ def main(argv: list[str]) -> int:
     for k, (g, idx) in enumerate(zip(gaps, picks), 1):
         a = re.sub(r"\s+", " ", answers.get(str(k), "")).strip()
         if not a or GAP.lower() in a.lower() or a.strip(" .") == "":
+            h = hint_of(g)
+            if h:  # a flagged answer with no passage-backed fix: keep the old answer, not a gap
+                lines[g["line"]] = h["original"]
             continue
         if g["cell"] is None:
             lines[g["line"]] = a

@@ -24,6 +24,11 @@ if (Test-Path $lock) {
 }
 Set-Content -Path $lock -Value $PID
 try {
+    # keep the PC awake for the whole session (pipeline runs and Cline reviews); released on exit
+    try {
+        Add-Type -Namespace Win32 -Name AgentPower -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);' -ErrorAction Stop
+        [void][Win32.AgentPower]::SetThreadExecutionState([uint32]"0x80000001")
+    } catch {}
     $cfg = Get-Content (Join-Path $root "pipeline.config.json") -Raw | ConvertFrom-Json
     $clineJs = Join-Path $env:APPDATA "npm\node_modules\cline\bin\cline"
     $useCline = -not $Script -and $cfg.inbox_runner -eq "cline" -and (Test-Path $clineJs)
