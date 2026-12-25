@@ -45,7 +45,14 @@ if (-not $NoAutostart) {
     # watchdog every 5 minutes, as you, only while you are logged on (no admin needed)
     $vbs = Join-Path $here "watchdog.vbs"
     & schtasks.exe /Create /F /SC MINUTE /MO 5 /TN "Canvas Study Helper Watchdog" /TR "wscript.exe `"$vbs`"" | Out-Null
-    if ($LASTEXITCODE -eq 0) { Write-Host "watchdog: Task Scheduler 'Canvas Study Helper Watchdog' every 5 min" }
+    if ($LASTEXITCODE -eq 0) {
+        # schtasks creates tasks that never start on battery: a laptop would skip the watcher unplugged
+        try {
+            $st = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+            Set-ScheduledTask -TaskName "Canvas Study Helper Watchdog" -Settings $st -ErrorAction Stop | Out-Null
+        } catch { Write-Host "watchdog: could not allow it on battery ($($_.Exception.Message))" }
+        Write-Host "watchdog: Task Scheduler 'Canvas Study Helper Watchdog' every 5 min (also on battery)"
+    }
     else { Write-Host "watchdog task could not be created (autostart shortcut still works)" }
 }
 
