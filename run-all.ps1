@@ -183,6 +183,17 @@ function Clean-Audit($stem, [string]$reply) {
     return $reply
 }
 
+# True when an audit FAIL names no real problem and QC finds no unsupported answer in the draft.
+function Test-UnfoundedFail($stem, [string]$auditText, [string]$draftText) {
+    $fa = Join-Path $OutAbs "$stem-chk-audit.json"; $fd = Join-Path $OutAbs "$stem-chk-draft.md"
+    [IO.File]::WriteAllText($fa, $auditText, [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText($fd, $draftText, [Text.Encoding]::UTF8)
+    $pr = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") --audit-problems $fa 2>&1 } | Out-String
+    $qj = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") --check-draft $stem $fd 2>&1 } | Out-String
+    Remove-Item $fa, $fd -ErrorAction SilentlyContinue
+    return ($pr -match "problems=0\b") -and ($qj -match "unsupported=0\b")
+}
+
 function Invoke-GapFill($stem, [string]$draftText, [string]$hints = "") {
     $in = Join-Path $OutAbs "$stem-gapfill-in.md"; $outF = Join-Path $OutAbs "$stem-gapfill-out.md"; $ex = Join-Path $OutAbs "$stem-gapfill-passages.md"
     [IO.File]::WriteAllText($in, $draftText, [Text.Encoding]::UTF8)
@@ -259,7 +270,7 @@ function Process-OneGuide {
     if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
     $prevVerdict = ""
     $prevGrade = 0.0; $prevStamp = ""; $prevStatusRaw = ""
-    $targeted = $false
+    $targeted = $false; $auditNote = ""
     if (Test-Path -LiteralPath $statusPath) {
         try {
             $prevStatusRaw = Get-Content -LiteralPath $statusPath -Raw
@@ -325,26 +336,19 @@ function Process-OneGuide {
         $audit = Clean-Audit $stem (To-Ascii (Strip-F ($ar.choices[0].message.content)))
         try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
 
-        # A FAIL that names no concrete problem is an auditor glitch, not a bad draft: cross-check with
-        # QC (answers vs the material, no AI) and, if QC finds nothing unsupported, audit once more
-        # instead of rewriting a draft that has nothing specific to fix.
-        if ($verdict -eq "FAIL") {
-            $listed = 0
-            try { $aj0 = $audit | ConvertFrom-Json; $listed = @(@($aj0.unsupported_claims) + @($aj0.missing_questions) + @($aj0.wording_changes) + @($aj0.ai_phrasing_flags) | Where-Object { $_ }).Count } catch { $listed = 1 }
-            # problems written only in the notes still count as listed problems
-            if (-not $listed -and $aj0 -and ([string]$aj0.notes) -match "not (explicitly )?(stated|supported|in the source|mentioned)|unsupported|incomplete|missing|outside knowledge") { $listed = 1 }
-            if ($listed -eq 0) {
-                $qcIn = Join-Path $OutAbs "$stem-qc-draft.md"
-                [IO.File]::WriteAllText($qcIn, $draft, [Text.Encoding]::UTF8)
-                $qj = & { $ErrorActionPreference = "Continue"; & python (Join-Path $Dir "qc.py") --check-draft $stem $qcIn 2>&1 } | Out-String
-                Remove-Item $qcIn -ErrorAction SilentlyContinue
-                if ($qj -match "unsupported=0\b") {
-                    Write-RunLog "  audit FAIL lists no problems and QC finds no unsupported answers - auditing once more"
-                    $ar = Chat "zdr-auditor" $auditorSys $auditorUser $AUDITOR_MAXTOKENS $guideTag
-                    $audit = Clean-Audit $stem (To-Ascii (Strip-F ($ar.choices[0].message.content)))
-                    try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
-                    Write-RunLog "  second audit: $verdict"
-                }
+        # A FAIL counts only if it names a real problem (qc.py --audit-problems reads the lists, or the
+        # notes when the lists are empty, minus what the auditor itself called supported). A FAIL that
+        # names none, on a draft QC finds no unsupported answer in, is audited once more; if that again
+        # names no problem, the draft counts as PASS and the reason is logged and kept in the status.
+        if ($verdict -eq "FAIL" -and (Test-UnfoundedFail $stem $audit $draft)) {
+            Write-RunLog "  audit FAIL names no problem and QC finds no unsupported answers - auditing once more"
+            $ar = Chat "zdr-auditor" $auditorSys $auditorUser $AUDITOR_MAXTOKENS $guideTag
+            $audit = Clean-Audit $stem (To-Ascii (Strip-F ($ar.choices[0].message.content)))
+            try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
+            Write-RunLog "  second audit: $verdict"
+            if ($verdict -eq "FAIL" -and (Test-UnfoundedFail $stem $audit $draft)) {
+                $verdict = "PASS"; $auditNote = "auditor said FAIL twice without naming a problem; QC found no unsupported answer"
+                Write-RunLog "  second FAIL also names no problem - counted as PASS ($auditNote)"
             }
         }
 
@@ -367,6 +371,10 @@ function Process-OneGuide {
                     $audit = Clean-Audit $stem (To-Ascii (Strip-F ($ar.choices[0].message.content)))
                     try { $verdict = [string]($audit | ConvertFrom-Json).verdict } catch { $verdict = "UNPARSEABLE" }
                     Write-RunLog "  audit after the targeted fix: $verdict"
+                    if ($verdict -eq "FAIL" -and (Test-UnfoundedFail $stem $audit $draft)) {
+                        $verdict = "PASS"; $auditNote = "after the targeted fix the auditor said FAIL without naming a problem; QC found no unsupported answer"
+                        Write-RunLog "  that FAIL names no problem - counted as PASS"
+                    }
                     $targeted = $true
                 }
             }
@@ -427,6 +435,7 @@ function Process-OneGuide {
         not_covered = $notCovered; truncated = $truncated; run_stamp = $runStamp
         finished_at = (Get-Date).ToString("s"); committed = $committed
     }
+    if ($auditNote) { $status.audit_note = $auditNote }
     if ($committed -or $prevVerdict -eq "") {
         [IO.File]::WriteAllText($statusPath, ($status | ConvertTo-Json), [Text.Encoding]::UTF8)
     }

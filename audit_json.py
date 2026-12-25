@@ -18,7 +18,7 @@ from pathlib import Path
 LISTS = ["unsupported_claims", "inferred_claims", "missing_questions", "extra_questions",
          "wording_changes", "ai_phrasing_flags"]
 CLEARED = re.compile(r"\bmark(ed)? (it )?as supported\b(?! but)|(this is|is|are|answer is|claim is)\s+(fully |directly |explicitly )?(supported|correct|accurate|fine)\b"
-                     r"|\bno (issue|problem)s?\b|\bnot an issue\b|\bnot (necessarily )?ai[- ]sounding\b|\bis a standard\b", re.I)
+                     r"|\bvalid pass\b|\bso this is fine\b|\bno (issue|problem)s?\b|\bnot an issue\b|\bnot (necessarily )?ai[- ]sounding\b|\bis a standard\b", re.I)
 
 
 def objects(text: str) -> list[dict]:

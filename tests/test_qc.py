@@ -56,3 +56,14 @@ def test_mark_audit_marks_only_the_flagged_answer(tmp_path, monkeypatch):
     import json
     h = json.loads(hints.read_text(encoding="utf-8"))
     assert list(h) == ["What did the Stamp Act tax?"] and h["What did the Stamp Act tax?"]["original"] == "It taxed printed paper."
+
+
+def test_audit_problems_ignores_a_fail_that_names_nothing(tmp_path):
+    a = tmp_path / "a.json"
+    a.write_text('{"verdict": "FAIL", "unsupported_claims": [], "notes": "Fort Sumter question: this is supported. '
+                 'Bull Run question: supported. Women question: Not covered is a valid PASS response per rule 6."}',
+                 encoding="utf-8")
+    assert qc.audit_problems(a) == []
+    a.write_text('{"verdict": "FAIL", "unsupported_claims": [], "notes": "The Emancipation answer leaves out '
+                 'that border states were exempt."}', encoding="utf-8")
+    assert len(qc.audit_problems(a)) == 1

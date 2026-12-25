@@ -115,7 +115,7 @@ try {
             "LOGIN - if the output says the Canvas login expired or the course material could not be read" + $(if ($cookieTried) { " (already tried once: do not choose LOGIN again, say in your REPORT that I must sign in to Canvas in Chrome)" } else { "" }) + ".`n" +
             "RETRY <guide> - for ONE guide handled in this session whose verdict is FAIL, ERROR or TRUNCATED, or whose QC line shows 2 or more unsupported answers (answers the course material does not back up), and that was not retried yet, for example: RETRY apush1-m3`n" +
             "REPORT: - when nothing is left to retry. One line per guide handled in this session (verdict, grade, gaps, filled copy path), any file that was 'not recognised' (its course needs a 'match' in pipeline.config.json), the QC line for each guide (how many answers are backed by the course material), and anything I must do myself.`n" +
-            "I run the commands for you; do not run pipeline commands yourself. The only commands you may run to look closer are exactly: python status.py, python qc.py <guide> (no other options), and reading files in out\\ or guides\\. Anything else ends your session.")
+            "I run the commands for you; do not run pipeline commands yourself. The only commands you may run to look closer are exactly: python status.py, python qc.py <guide> (no other options), and reading files in out\\ or guides\\. Anything else ends your session. Decide within three tool calls; the lists above already say what to choose, and you do not need to read the code or the course material.")
         # Cline's last decision word in its output; checked against the rules before anything runs
         $dec = [regex]::Matches($out, "\b(RETRY\s+[A-Za-z0-9_]+-m\d+|LOGIN|REPORT:)")
         $choice = if ($dec.Count) { $dec[$dec.Count - 1].Value } else { "" }
@@ -147,6 +147,7 @@ try {
         $q = $null; try { $q = Get-Content (Join-Path $root "out\$g-qc.json") -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
         $l = "- ${g}: verdict $(if ($s) { $s.verdict } else { 'not run' }), grade $(if ($s -and $s.grade) { $s.grade } else { '-' })"
         if ($q) { $l += "; check: $($q.supported) of $($q.answers) answers backed by the course material, $($q.weak) weak, $($q.unsupported) unsupported, $($q.gaps) not covered" }
+        if ($s -and $s.audit_note) { $l += "; note: $($s.audit_note)" }
         if ($retried.Contains($g)) { $l += "; retried once" }
         $lines += $l
     }

@@ -114,16 +114,25 @@ def check(stem: str, draft_path: Path | None = None, save: bool = True) -> dict:
     return rep
 
 
+def audit_problems(audit_path: Path) -> list[str]:
+    """The problems an audit really names: its list entries, or (if it left the lists empty) the
+    sentences of its notes, minus anything the auditor itself called supported or fine."""
+    import audit_json
+    a = audit_json.clean(audit_path.read_text(encoding="utf-8-sig", errors="replace"))
+    entries = [str(e) for k in audit_json.LISTS if k != "extra_questions" for e in a.get(k, [])]
+    if not entries and a.get("notes"):
+        entries = [s for s in re.split(r"(?<=[.;])\s+(?=[A-Z0-9(])", str(a["notes"]))
+                   if len(s) > 30 and not audit_json.CLEARED.search(s)
+                   and re.search(r"not (explicitly )?(stated|supported|in the source|mentioned)|unsupported|incomplete|"
+                                 r"missing|outside knowledge|omit|leaves? out|inferr|wrong|incorrect|changed|ai[- ]sounding", s, re.I)]
+    return entries
+
+
 def mark_audit(stem: str, audit_path: Path, draft_in: Path, draft_out: Path, hints_out: Path) -> int:
     """Answers the auditor named as wrong become gaps, so fill_gaps.py rewrites just those from their
     passages (the auditor's comment goes along as a hint, the old answer is kept if no passage-backed
     answer comes back). Everything else in the draft stays as it is. Returns how many were marked."""
-    import audit_json
-    a = audit_json.clean(audit_path.read_text(encoding="utf-8-sig", errors="replace"))
-    entries = [str(e) for k in audit_json.LISTS if k != "extra_questions" for e in a.get(k, [])]
-    if not entries and a.get("notes"):  # problems written only in the notes: one entry per sentence
-        entries = [s for s in re.split(r"(?<=[.;])\s+(?=[A-Z0-9(])", str(a["notes"]))
-                   if len(s) > 30 and not audit_json.CLEARED.search(s)]
+    entries = audit_problems(audit_path)
     guide = (ROOT / "guides" / f"{stem}.md").read_text(encoding="utf-8-sig")
     heading, head_of = "", {}
     for line in guide.splitlines():
@@ -184,6 +193,12 @@ def main(argv: list[str]) -> int:
     if argv[0] == "--check-draft":  # qc.py --check-draft <stem> <draft>  (pipeline; nothing saved)
         r = check(argv[1], Path(argv[2]), save=False)
         print(f"unsupported={r.get('unsupported', 0)} weak={r.get('weak', 0)} answers={r.get('answers', 0)}")
+        return 0
+    if argv[0] == "--audit-problems":  # qc.py --audit-problems <audit_file>
+        ps = audit_problems(Path(argv[1]))
+        print(f"problems={len(ps)}")
+        for x in ps[:10]:
+            print("  - " + x[:200])
         return 0
     if argv[0] == "--mark-audit":  # qc.py --mark-audit <stem> <audit> <draft_in> <draft_out> <hints_out>
         n = mark_audit(argv[1], Path(argv[2]), Path(argv[3]), Path(argv[4]), Path(argv[5]))
