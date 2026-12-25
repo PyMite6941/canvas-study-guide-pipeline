@@ -29,6 +29,17 @@ TASK
    FAIL only if at least one list has an entry. "notes" is for a short
    summary and never holds a problem that is not also in a list.
 
+10. Answers are a student's short notes. Leaving out details the question
+    did not ask for is NOT a problem, and restating or paraphrasing the
+    source in other words is NOT an inferred claim. Flag only: a statement
+    that is false or contradicts the source, a fact that is in no part of
+    the source, or an answer that misses something the question itself
+    asks for (for example "who did it free" must say who was freed).
+11. Put an answer in ai_phrasing_flags only if it uses one of the
+    patterns in rule 7. Never list an answer to say it is supported,
+    correct, or has no AI phrasing: lists hold problems only.
+12. Verdict: PASS when the lists are empty, FAIL when they are not.
+
 OUTPUT — JSON only, no text before or after:
 {
   "verdict": "PASS" or "FAIL",
