@@ -14,6 +14,10 @@ if (Test-Path $lock) {
         return
     }
 }
+# keep the previous run's output (a crashed run's error would otherwise be overwritten by the next run)
+foreach ($ext in "", ".err") {
+    if (Test-Path "$log$ext") { Copy-Item "$log$ext" (Join-Path $root "logs\pipeline-prev.log$ext") -Force -ErrorAction SilentlyContinue }
+}
 $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "run-pipeline.ps1")) + $args
 $p = Start-Process powershell.exe -ArgumentList $argList -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 "Started the pipeline in the background (pid $($p.Id)) with: $($args -join ' ')"
